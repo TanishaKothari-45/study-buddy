@@ -19,6 +19,7 @@ const yourLine = {
     evidence: { type: "string", enum: ["missing", "incomplete", "not needed"] },
     comment: str,
     fix: str,
+    margin_note: str,
   },
   required: ["you_wrote", "verdict", "evidence", "comment", "fix"],
 };
@@ -113,7 +114,7 @@ export const EVALUATION_RESPONSE_SCHEMA = {
           type: "array",
           items: {
             type: "object",
-            properties: { you_wrote: str, correct: str, why_it_matters: str },
+            properties: { you_wrote: str, correct: str, why_it_matters: str, margin_note: str },
             required: ["you_wrote", "correct", "why_it_matters"],
           },
         },

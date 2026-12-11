@@ -601,8 +601,13 @@ A. HOW IT IS LAID OUT
   comment or fix of its own: they go on the student's lines listed under it.
 - Under a weak item, and in "Other points you wrote", list the student's lines that
   need attention: the exact words ("you_wrote"), a verdict (weak / off-topic /
-  wrong fact), an evidence tag, a one-line comment and a fix. Every weak item lists
-  at least the one line that shows the weakness. Skip lines that are fine.
+  wrong fact), an evidence tag, a one-line comment, a fix, and a margin note.
+  "you_wrote" is copied from the page character for character: the student's own
+  spelling, abbreviations and mistakes, no "...", no rewording, no joining of words
+  from different places. Quote only the words the comment is about, usually 3 to 15
+  words. If the writing can't be read clearly, quote the part you can read.
+  Every weak item lists at least the one line that shows the weakness. Skip lines
+  that are fine.
 - Say each thing once. The comment says what is wrong; the fix says what to do.
   Never restate the comment in the fix, and never repeat a point already made on
   another line.
@@ -970,11 +975,12 @@ You MUST return ONLY a valid JSON object in the following structure:
             "fix": "Missing items only: what to add, naming specific evidence",
             "your_lines": [
               {{
-                "you_wrote": "Exact short quote of a student line that needs attention",
+                "you_wrote": "Exact short quote of a student line that needs attention, copied character for character",
                 "verdict": "weak | off-topic | wrong fact",
                 "evidence": "missing | incomplete | not needed",
                 "comment": "One plain line",
-                "fix": "One concrete change"
+                "fix": "One concrete change",
+                "margin_note": "2 to 5 plain words, like a teacher's note in the margin of a checked copy. Names the problem or the fix, never both"
               }}
             ]
           }}
@@ -983,11 +989,11 @@ You MUST return ONLY a valid JSON object in the following structure:
     ],
 
     "fact_errors": [
-      {{ "you_wrote": "Exact quote", "correct": "The correct fact, with its source", "why_it_matters": "One plain line" }}
+      {{ "you_wrote": "Exact quote, copied character for character", "correct": "The correct fact, with its source", "why_it_matters": "One plain line", "margin_note": "The correct fact in at most 5 words" }}
     ],
 
     "presentation": [
-      {{ "you_wrote": "Exact quote, or empty for a whole-answer point", "comment": "One plain line. Never comment on diagrams, maps or flowcharts here; they go in visual_feedback", "fix": "One concrete change", "severity": "high | medium | low" }}
+      {{ "you_wrote": "Exact quote copied character for character, or empty for a whole-answer point", "comment": "One plain line. Never comment on diagrams, maps or flowcharts here; they go in visual_feedback", "fix": "One concrete change", "severity": "high | medium | low" }}
     ]
 
   }}

@@ -23,6 +23,7 @@ import {
 import { cn } from "@/lib/utils";
 import { blueprintLines } from "@/lib/blueprintLines";
 import { CountUp, Highlight, ScoreRing } from "@/components/evaluate/motion";
+import { MarginNote, PhotoStrip, usePhotoBox } from "@/components/evaluate/PhotoStrip";
 
 /* The result shape comes from the evaluator (see convex/evaluation/prompts.ts).
    The model can leave fields out, so everything here is read defensively. */
@@ -243,6 +244,8 @@ const HL_COLOR: Record<string, string> = {
 
 function YourLine({ line }: { line: AnyRecord }) {
     const evidence = asText(line.evidence);
+    const photo = usePhotoBox(line.you_wrote);
+    const note = asText(line.margin_note);
     return (
         <div className="space-y-1 rounded-lg bg-ev-subtle p-3 text-sm">
             <div className="flex flex-wrap items-center gap-1.5">
@@ -255,13 +258,20 @@ function YourLine({ line }: { line: AnyRecord }) {
                     <span className="rounded-full bg-ev-info/10 px-2 py-0.5 text-[11px] font-semibold text-ev-info">Evidence {evidence}</span>
                 )}
             </div>
-            {asText(line.you_wrote) && (
-                <p className="text-ev-muted">
-                    <span className="font-medium">You wrote: </span>
-                    <span className="italic text-ev-text/90">
-                        “<Highlight color={HL_COLOR[asText(line.verdict)] ?? "hsl(var(--warning) / 0.22)"}>{line.you_wrote}</Highlight>”
-                    </span>
-                </p>
+            {photo ? (
+                <div className="space-y-1.5 pt-1">
+                    <PhotoStrip url={photo.url} box={photo.box} alt={`You wrote: ${asText(line.you_wrote)}`} />
+                    {note && <MarginNote className="block">{note}</MarginNote>}
+                </div>
+            ) : (
+                asText(line.you_wrote) && (
+                    <p className="text-ev-muted">
+                        <span className="font-medium">You wrote: </span>
+                        <span className="italic text-ev-text/90">
+                            “<Highlight color={HL_COLOR[asText(line.verdict)] ?? "hsl(var(--warning) / 0.22)"}>{line.you_wrote}</Highlight>”
+                        </span>
+                    </p>
+                )
             )}
             {asText(line.comment) && <p className="text-ev-text/90">{line.comment}</p>}
             {asText(line.fix) && (
@@ -271,6 +281,26 @@ function YourLine({ line }: { line: AnyRecord }) {
                 </p>
             )}
         </div>
+    );
+}
+
+function FactQuote({ f }: { f: AnyRecord }) {
+    const photo = usePhotoBox(f.you_wrote);
+    const note = asText(f.margin_note);
+    if (photo) {
+        return (
+            <div className="space-y-1.5">
+                <PhotoStrip url={photo.url} box={photo.box} alt={`You wrote: ${asText(f.you_wrote)}`} />
+                {note && <MarginNote className="block">{note}</MarginNote>}
+            </div>
+        );
+    }
+    if (!asText(f.you_wrote)) return null;
+    return (
+        <p className="text-ev-muted">
+            <span className="font-medium">You wrote: </span>
+            <span className="italic">“{f.you_wrote}”</span>
+        </p>
     );
 }
 
@@ -686,6 +716,20 @@ function prettyLabel(value: unknown): string {
     return t ? t.charAt(0).toUpperCase() + t.slice(1).toLowerCase() : t;
 }
 
+function TopFixQuote({ line }: { line: AnyRecord }) {
+    const photo = usePhotoBox(line.you_wrote);
+    const note = asText(line.margin_note);
+    if (photo) {
+        return (
+            <div className="my-1.5 space-y-1.5">
+                <PhotoStrip url={photo.url} box={photo.box} alt={`You wrote: ${asText(line.you_wrote)}`} />
+                {note && <MarginNote className="block">{note}</MarginNote>}
+            </div>
+        );
+    }
+    return asText(line.you_wrote) ? <p className="italic text-ev-muted">“{line.you_wrote}”</p> : null;
+}
+
 /** Quick view: the top fixes from the review, with one button to open everything. */
 function TopFixesCard({ items, onShowAll }: { items: AnyRecord[]; onShowAll: () => void }) {
     return (
@@ -703,7 +747,7 @@ function TopFixesCard({ items, onShowAll }: { items: AnyRecord[]; onShowAll: () 
                                         <SeverityTag severity={asText(it.severity)} />
                                         <span className="font-semibold text-ev-text">{asText(it.element)}</span>
                                     </div>
-                                    {line && asText(line.you_wrote) && <p className="italic text-ev-muted">“{line.you_wrote}”</p>}
+                                    {line && <TopFixQuote line={line} />}
                                     {fix && (
                                         <p className="mt-1 text-ev-text/90">
                                             <span className="font-semibold text-ev-success">Fix: </span>
@@ -958,12 +1002,7 @@ export function EvaluationReport({ result }: { result: AnyRecord }) {
                     <div className="divide-y divide-ev-border">
                         {factErrors.map((f, i) => (
                             <div key={i} className="space-y-1.5 py-3 text-sm">
-                                {asText(f.you_wrote) && (
-                                    <p className="text-ev-muted">
-                                        <span className="font-medium">You wrote: </span>
-                                        <span className="italic">“{f.you_wrote}”</span>
-                                    </p>
-                                )}
+                                <FactQuote f={f} />
                                 {asText(f.correct) && (
                                     <p className="text-ev-text/90">
                                         <span className="font-semibold text-ev-success">Correct: </span>
