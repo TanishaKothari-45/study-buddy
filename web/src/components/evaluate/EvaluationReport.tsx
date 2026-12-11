@@ -795,25 +795,27 @@ function VerdictCard({ verdict, strengths }: { verdict: AnyRecord; strengths: st
                 {boosters.length > 0 && (
                     <div>
                         <VerdictLabel icon={Sparkles} tone="text-ev-accent">Mark boosters</VerdictLabel>
-                        <ul className="space-y-3">
-                            {boosters.map((b, i) => (
-                                <li key={i} className="rounded-lg bg-ev-subtle p-3 text-sm leading-relaxed">
-                                    <p className="font-semibold text-ev-text">{asText(b.add)}</p>
-                                    {asText(b.where) && (
-                                        <p className="mt-1 text-ev-text/90">
-                                            <span className="font-semibold text-ev-muted">Where: </span>
-                                            {b.where}
-                                        </p>
-                                    )}
-                                    {asText(b.why_it_helps) && (
-                                        <p className="mt-0.5 text-ev-text/90">
-                                            <span className="font-semibold text-ev-muted">Why it helps: </span>
-                                            {b.why_it_helps}
-                                        </p>
-                                    )}
-                                </li>
-                            ))}
-                        </ul>
+                        <div role="list" className="space-y-2 text-sm">
+                            {boosters.map((b, i) => {
+                                const where = asText(b.where);
+                                const why = asText(b.why_it_helps);
+                                return (
+                                    <div role="listitem" key={i} className="flex gap-2.5">
+                                        <span className="mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full bg-ev-accent" />
+                                        <span className="text-ev-text/90">
+                                            <span className="font-semibold text-ev-text">{asText(b.add)}</span>
+                                            {(where || why) && (
+                                                <span className="mt-0.5 block text-ev-muted">
+                                                    {where && <span className="font-medium text-ev-text/80">{where}</span>}
+                                                    {where && why && " · "}
+                                                    {why}
+                                                </span>
+                                            )}
+                                        </span>
+                                    </div>
+                                );
+                            })}
+                        </div>
                         <p className="mt-2 text-xs text-ev-muted">Recent developments are in the Current affairs section below.</p>
                     </div>
                 )}
