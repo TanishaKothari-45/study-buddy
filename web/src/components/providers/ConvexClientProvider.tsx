@@ -8,14 +8,16 @@ import { api } from "@convex/_generated/api";
 const convexUrl = process.env.NEXT_PUBLIC_CONVEX_URL;
 
 export function ConvexClientProvider({ children }: { children: ReactNode }) {
-    const client = useMemo(() => {
-        if (!convexUrl) {
-            throw new Error(
-                "NEXT_PUBLIC_CONVEX_URL is not set. Run `npx convex dev` in web/ to create .env.local.",
-            );
-        }
-        return new ConvexReactClient(convexUrl);
-    }, []);
+    const client = useMemo(() => (convexUrl ? new ConvexReactClient(convexUrl) : null), []);
+
+    if (!client) {
+        return (
+            <div style={{ padding: 32, fontFamily: "system-ui" }}>
+                NEXT_PUBLIC_CONVEX_URL is not set. Run <code>npx convex dev</code> in <code>web/</code> to create{" "}
+                <code>.env.local</code>, then restart the frontend.
+            </div>
+        );
+    }
 
     return (
         <ConvexAuthProvider client={client} api={api.auth}>

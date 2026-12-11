@@ -1,819 +1,322 @@
 "use client";
 
-import { useState, useRef, useEffect } from "react";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import { Label } from "@/components/ui/label";
-import { Checkbox } from "@/components/ui/checkbox";
-import { fetchApi, API_URL } from "@/lib/api";
-import { Upload, FileText, CheckCircle, AlertCircle, Loader2, BookOpen, RefreshCw } from "lucide-react";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
-import { markdownComponents, urlTransform } from "@/components/ui/mermaid";
+import { Suspense, useCallback, useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { AnimatePresence, motion } from "framer-motion";
+import { useMutation, useQuery } from "convex/react";
+import { ConvexError } from "convex/values";
+import { AlertCircle, CheckCircle2, Clock, History, Loader2, Plus, Sparkles, XCircle } from "lucide-react";
+import { api } from "@convex/_generated/api";
+import type { Id } from "@convex/_generated/dataModel";
+import { AnswerDropzone } from "@/components/evaluate/AnswerDropzone";
+import { EvaluationProgress, type EvaluationStage } from "@/components/evaluate/EvaluationProgress";
+import { EvaluationReport } from "@/components/evaluate/EvaluationReport";
 import { cn } from "@/lib/utils";
-import ApiKeyBanner from "@/components/layout/ApiKeyBanner";
-import { EvaluationResult, BatchData, BatchAnswerResult } from "@/stores/types";
-import { EvaluationResultCard } from "@/components/evaluate/EvaluationResultCard";
-import { apiClient, ApiError, api, showToast } from "@/lib/apiClient";
-import { useEvaluateAnswerStore } from "@/stores";
-import { useAuth } from "@/context/AuthContext";
 
-// Helper function to format text with line breaks around ** markers for better readability
-const formatBlueprintText = (text: string): string => {
-    if (!text) return text;
+function errorMessage(err: unknown): string {
+    if (err instanceof ConvexError) return typeof err.data === "string" ? err.data : "Something went wrong.";
+    if (err instanceof Error) return err.message;
+    return "Something went wrong.";
+}
 
-    // First, fix broken patterns where ** markers are split across lines
-    // Pattern: "1.\n**Text:\n**" -> "1. **Text:**"
-    let formatted = text
-        // Fix: Remove line breaks between number and **
-        .replace(/(\d+)\.\s*\n\s*\*\*/g, '$1. **')
-        // Fix: Remove line breaks between **Text: and **
-        .replace(/\*\*([^*:]+?):\s*\n\s*\*\*/g, '**$1:**')
-        // Fix: Remove line breaks in the middle of ** markers
-        .replace(/\*\*\s*\n\s*\*\*/g, '**')
-        // Now format correctly: "1. **Text:** explanation" -> "1.**Text:**\n explanation"
-        .replace(/(\d+)\.\s*\*\*([^*:]+?):\*\*\s*/g, '$1.**$2:**\n')
-        // Clean up multiple newlines
-        .replace(/\n{3,}/g, '\n\n')
-        .trim();
+function timeAgo(ts: number) {
+    const s = Math.floor((Date.now() - ts) / 1000);
+    if (s < 60) return "just now";
+    if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+    if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+    return new Date(ts).toLocaleDateString();
+}
 
-    return formatted;
-};
-
-export default function EvaluatePage() {
-    const { user, refreshUser, isApiKeyValid, setIsApiKeyValid, verifyApiKey } = useAuth();
-    const [showBanner, setShowBanner] = useState(false);
-    const {
-        question,
-        jobId,
-        jobStatus,
-        result,
-        error,
-        setQuestion,
-        setJobId,
-        setJobStatus,
-        setResult,
-        setError,
-        reset,
-        evaluationMode,
-        setEvaluationMode,
-    } = useEvaluateAnswerStore();
+function EvaluatePageInner() {
+    const router = useRouter();
+    const pathname = usePathname();
+    const searchParams = useSearchParams();
+    const evaluationId = (searchParams.get("id") as Id<"evaluations"> | null) ?? null;
 
     const [files, setFiles] = useState<File[]>([]);
-    const [showCompressed, setShowCompressed] = useState(true);
-    const [showOriginal, setShowOriginal] = useState(false);
-    const [useStandardFormat, setUseStandardFormat] = useState(false);
-    const [questionFile, setQuestionFile] = useState<File | null>(null);
-    const [numQuestions, setNumQuestions] = useState<number>(1);
-    const [questionTexts, setQuestionTexts] = useState<string[]>([""]);
+    const [question, setQuestion] = useState("");
+    const [error, setError] = useState<string | null>(null);
+    const [uploading, setUploading] = useState(false);
 
-    // Derived state for UI
-    const loading = jobStatus === 'pending' || jobStatus === 'processing' || jobStatus === 'queued';
-    const polling = jobStatus === 'pending' || jobStatus === 'processing' || jobStatus === 'queued';
+    const generateUploadUrl = useMutation(api.evaluations.generateUploadUrl);
+    const createEvaluation = useMutation(api.evaluations.create);
+    const cancelEvaluation = useMutation(api.evaluations.cancel);
+    const evaluation = useQuery(api.evaluations.get, evaluationId ? { evaluationId } : "skip");
+    const history = useQuery(api.evaluations.listMine);
 
-    const [statusMessage, setStatusMessage] = useState("Evaluating...");
+    const setEvaluationId = useCallback(
+        (id: string | null) => router.replace(id ? `${pathname}?id=${id}` : pathname, { scroll: false }),
+        [router, pathname],
+    );
 
-    // Ref to track active job for cancellation effect
-    const activeJobId = useRef<string | null>(null);
-
-    // Sync ref with store
-    useEffect(() => {
-        activeJobId.current = jobId;
-    }, [jobId]);
-
-    // Resume polling on mount if active
-    useEffect(() => {
-        if (jobId && (jobStatus === 'pending' || jobStatus === 'processing' || jobStatus === 'queued')) {
-            setStatusMessage("Resuming evaluation...");
-            pollStatus(jobId);
-        }
-    }, []);
-
-    const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-        if (e.target.files && e.target.files.length > 0) {
-            const newFiles = Array.from(e.target.files);
-
-            // For batch mode: only allow PDF, replace existing files
-            if (evaluationMode === "batch") {
-                const pdfFiles = newFiles.filter(f => f.name.toLowerCase().endsWith('.pdf'));
-                if (pdfFiles.length === 0) {
-                    setError("Batch mode only accepts PDF files. Please upload a PDF.");
-                    return;
-                }
-                // Batch mode: single file only
-                setFiles(pdfFiles.slice(0, 1));
-            } else {
-                // Single mode: allow multiple files
-                setFiles(prev => [...prev, ...newFiles]);
-            }
-        }
-    };
-
-    const removeFile = (index: number) => {
-        setFiles(prev => prev.filter((_, i) => i !== index));
-    };
-
-    const handleReset = () => {
-        reset();
-        setFiles([]);
-        setShowCompressed(true);
-        setShowOriginal(false);
-        setUseStandardFormat(false);
-        setError(null);
-        setJobId(null);
-        setJobStatus('idle');
-        setStatusMessage("Evaluating...");
-        setQuestionFile(null);
-        setNumQuestions(1);
-        setQuestionTexts([""]);
-    };
-
-
-    const pollStatus = async (id: string) => {
-        if (activeJobId.current !== id) return;
-
-        try {
-            const data = await apiClient<{
-                status: string,
-                result?: EvaluationResult,
-                batch_data?: any,
-                error?: string
-            }>(`/evaluate-answer/status/${id}`);
-
-            if (activeJobId.current !== id) return;
-
-            // Handle batch mode responses
-            if (data.batch_data) {
-                const batchData = data.batch_data;
-                const completed = batchData.completed_answers || 0;
-                const total = batchData.total_answers || 0;
-                const failed = batchData.failed_answers || 0;
-
-                if (data.status === 'completed' || data.status === 'partial_failed') {
-                    // Batch completed (fully or partially)
-                    setStatusMessage(
-                        `Batch complete: ${completed} completed, ${failed} failed out of ${total} answers`
-                    );
-                    // Store batch data in result for display
-                    setResult({
-                        question: `Batch Evaluation (${total} answers)`,
-                        student_answer: "",
-                        feedback: batchData as any,
-                        word_count: 0,
-                        success: true
-                    });
-                    setJobId(null);
-                    activeJobId.current = null;
-                } else if (data.status === 'cancelled' || data.status === 'failed') {
-                    const cleanedError = data.error || "Batch evaluation failed";
-                    setError(cleanedError);
-                    setJobStatus('failed');
-                    if (cleanedError.toLowerCase().includes("api key") || cleanedError.includes("API_KEY_INVALID")) {
-                        setIsApiKeyValid('invalid');
-                        setShowBanner(true);
-                    }
-                    setJobId(null);
-                    activeJobId.current = null;
-                } else {
-                    // Still processing
-                    setJobStatus('processing');
-                    setStatusMessage(
-                        `Processing batch: ${completed}/${total} completed${failed > 0 ? `, ${failed} failed` : ''}...`
-                    );
-                    setTimeout(() => pollStatus(id), 2000);
-                }
-                return;
-            }
-
-            // Handle single answer mode (existing logic)
-            if (data.status === 'completed') {
-                if (data.result) {
-                    setResult(data.result);
-                    setJobId(null);
-                    activeJobId.current = null;
-                } else {
-                    setError("Evaluation completed but returned no results.");
-                    setJobId(null);
-                    activeJobId.current = null;
-                }
-            } else if (data.status === 'failed') {
-                const cleanedError = data.error || "Evaluation failed";
-                setError(cleanedError);
-                setJobStatus('failed');
-
-                // Show banner if it's an API key error
-                if (cleanedError.toLowerCase().includes("api key") || cleanedError.includes("API_KEY_INVALID")) {
-                    setIsApiKeyValid('invalid');
-                    setShowBanner(true);
-                }
-                setJobId(null);
-                activeJobId.current = null;
-            } else {
-                if (data.status === 'processing') {
-                    if (jobStatus !== 'processing') setJobStatus('processing');
-                    setStatusMessage("Analyzing your answer...");
-                } else if (data.status === 'queued') {
-                    if (jobStatus !== 'queued') setJobStatus('queued');
-                    setStatusMessage("Waiting in queue...");
-                }
-
-                setTimeout(() => pollStatus(id), 2000);
-            }
-        } catch (err) {
-            if (activeJobId.current !== id) return;
-            console.error("Polling error:", err);
-            setTimeout(() => pollStatus(id), 3000);
-        }
-    };
-
-    const handleCancel = async () => {
-        if (!jobId) return;
-
-        const idToCancel = jobId;
-        setJobId(null);
-        setJobStatus('idle');
-        setError("Evaluation cancelled");
-        activeJobId.current = null;
-
-        try {
-            await api.post(`/jobs/${idToCancel}/cancel`);
-            showToast("Evaluation cancelled successfully.", 'success');
-        } catch (err) {
-            console.error("Failed to send cancel request:", err);
-            showToast("Local cancellation successful, but backend signal failed.", 'warning');
-        }
-    };
+    const running = uploading || evaluation?.status === "queued" || evaluation?.status === "processing";
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
-
-        // Strict guard for API key
-        if (!user || user.has_gemini_api_key === false || isApiKeyValid === 'invalid') {
-            // Prioritize "missing key" message over "invalid" just in case state is mixed
-            const msg = (user && user.has_gemini_api_key === false)
-                ? "Please set your Gemini API key in Settings before evaluating."
-                : "Your Gemini API key is invalid. Please update it in Settings.";
-
-            setError(msg);
-            setShowBanner(true);
-            return;
-        }
-
-        // On-demand validation if status is unknown
-        if (isApiKeyValid === 'unknown') {
-            setJobStatus('queued');
-            setError(null);
-            const isValid = await verifyApiKey();
-            if (!isValid) {
-                setError("Your Gemini API key is invalid. Please update it in Settings.");
-                setShowBanner(true);
-                setJobStatus('idle');
-                return;
-            }
-        }
-
         if (files.length === 0) {
-            setError("Please select at least one file to upload.");
+            setError("Add at least one page of your answer.");
             return;
         }
-
-        // Batch mode requires PDF only
-        if (evaluationMode === "batch") {
-            if (files.length === 0) {
-                setError("Please upload a PDF file for batch evaluation.");
-                return;
-            }
-            if (files.length > 1) {
-                setError("Batch mode supports only a single PDF file with multiple answers.");
-                return;
-            }
-            if (!files[0].name.toLowerCase().endsWith('.pdf')) {
-                setError("Batch mode only supports PDF files. Please convert your images to PDF first.");
-                return;
-            }
-        }
-
         setError(null);
-        setResult(null);
-        setJobId(null);
-        setJobStatus('queued');
-        setStatusMessage("Uploading and starting...");
-
-        const formData = new FormData();
-
-        if (evaluationMode === "batch") {
-            // Batch mode: single PDF file
-            formData.append("file", files[0]);
-            if (useStandardFormat) {
-                formData.append("use_standard_format", "true");
-            }
-
-            try {
-                const data = await apiClient<{ job_id: string, status: string }>('/evaluate-answer/batch', {
-                    method: 'POST',
-                    body: formData,
-                    headers: {},
-                });
-
-                if (data.job_id) {
-                    setJobId(data.job_id);
-                    setJobStatus('queued');
-                    activeJobId.current = data.job_id;
-                    setStatusMessage("Queued for batch evaluation...");
-                    pollStatus(data.job_id);
-                } else {
-                    throw new Error("No job ID received");
-                }
-            } catch (err) {
-                setJobStatus('failed');
-                let message = "Batch evaluation failed";
-                if (err instanceof ApiError) {
-                    message = err.message;
-                } else if (err instanceof Error) {
-                    message = err.message;
-                }
-                setError(message);
-                if (message.toLowerCase().includes("api key") || message.toLowerCase().includes("invalid") || message.toLowerCase().includes("gemini")) {
-                    setShowBanner(true);
-                }
-            }
-        } else {
-            // Single answer mode: existing flow
-            files.forEach((file) => {
-                formData.append("files", file);
-            });
-            if (question) formData.append("question", question);
-
-            try {
-                const data = await apiClient<{ job_id: string, status: string }>('/evaluate-answer/', {
-                    method: 'POST',
-                    body: formData,
-                    headers: {},
-                });
-
-                if (data.job_id) {
-                    setJobId(data.job_id);
-                    setJobStatus('queued');
-                    activeJobId.current = data.job_id;
-                    setStatusMessage("Queued for evaluation...");
-                    pollStatus(data.job_id);
-                } else {
-                    throw new Error("No job ID received");
-                }
-
-            } catch (err) {
-                setJobStatus('failed');
-                let message = "Evaluation failed";
-                if (err instanceof ApiError) {
-                    message = err.message;
-                } else if (err instanceof Error) {
-                    message = err.message;
-                }
-                setError(message);
-                if (message.toLowerCase().includes("api key") || message.toLowerCase().includes("invalid") || message.toLowerCase().includes("gemini")) {
-                    setShowBanner(true);
-                }
-            }
+        setUploading(true);
+        setEvaluationId(null);
+        try {
+            const uploaded = await Promise.all(
+                files.map(async (file) => {
+                    const url = await generateUploadUrl();
+                    const res = await fetch(url, {
+                        method: "POST",
+                        headers: { "Content-Type": file.type },
+                        body: file,
+                    });
+                    if (!res.ok) throw new Error(`Couldn't upload ${file.name}. Try again.`);
+                    const { storageId } = (await res.json()) as { storageId: Id<"_storage"> };
+                    return { storageId, name: file.name };
+                }),
+            );
+            const id = await createEvaluation({ question: question.trim() || undefined, files: uploaded });
+            setEvaluationId(id);
+        } catch (err) {
+            setError(errorMessage(err));
+        } finally {
+            setUploading(false);
         }
     };
 
+    const startNew = () => {
+        setFiles([]);
+        setQuestion("");
+        setError(null);
+        setEvaluationId(null);
+    };
+
+    const stage: EvaluationStage = uploading ? "uploading" : ((evaluation?.stage as EvaluationStage | null) ?? "uploading");
+
     return (
-        <div className="p-8 max-w-7xl mx-auto space-y-8">
-            <ApiKeyBanner
-                showBanner={showBanner}
-                onKeySet={() => {
-                    setShowBanner(false);
-                    setError("");
-                    // Skip verification since the key was just validated during save
-                    refreshUser(true);
-                }}
-            />
+        <div className="mx-auto max-w-7xl px-4 py-8 md:px-8">
+            <motion.header
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                className="mb-8 flex flex-wrap items-end justify-between gap-4"
+            >
+                <div>
+                    <p className="mb-1 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-ev-accent">
+                        <Sparkles className="h-3.5 w-3.5" /> Mains answer review
+                    </p>
+                    <h1 className="text-2xl font-semibold tracking-tight text-ev-text md:text-3xl">Evaluate your answer</h1>
+                    <p className="mt-1 max-w-xl text-sm text-ev-muted">
+                        Upload a photo or PDF of your handwritten answer. You&apos;ll get examiner-style feedback on what
+                        worked, what&apos;s missing and how to fix it.
+                    </p>
+                </div>
+                {evaluationId && !running && (
+                    <button
+                        type="button"
+                        onClick={startNew}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-ev-border bg-ev-surface px-3.5 py-2 text-sm font-medium text-ev-text shadow-sm transition-colors hover:border-ev-accent/50 hover:text-ev-accent"
+                    >
+                        <Plus className="h-4 w-4" /> New evaluation
+                    </button>
+                )}
+            </motion.header>
 
-            <div className="flex flex-col space-y-2">
-                <h1 className="text-3xl font-bold tracking-tight text-foreground">
-                    Evaluate Answer
-                </h1>
-                <p className="text-muted-foreground">
-                    Upload your handwritten answer for AI-powered evaluation and improvement.
-                </p>
-            </div>
+            <div className="grid gap-6 lg:grid-cols-[380px_minmax(0,1fr)] lg:items-start">
+                {/* Left: upload + history */}
+                <aside className="space-y-6 lg:sticky lg:top-6">
+                    <motion.form
+                        onSubmit={handleSubmit}
+                        initial={{ opacity: 0, y: 12 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        transition={{ delay: 0.05 }}
+                        className="space-y-5 rounded-2xl border border-ev-border bg-ev-surface p-5 shadow-sm"
+                    >
+                        <div>
+                            <p className="mb-2 text-sm font-semibold text-ev-text">Answer sheet</p>
+                            <AnswerDropzone
+                                files={files}
+                                onChange={(f) => {
+                                    setFiles(f);
+                                    setError(null);
+                                }}
+                                onReject={setError}
+                                disabled={running}
+                            />
+                        </div>
 
-            <div className="grid gap-8">
-                {/* Input Section */}
-                <div className="lg:col-span-2 space-y-6">
-                    <Card>
-                        <CardHeader>
-                            <div className="flex items-center justify-between">
-                                <div>
-                                    <CardTitle>Upload & Configure</CardTitle>
-                                    <CardDescription>Provide your answer details</CardDescription>
-                                </div>
-                                {result && (
-                                    <Button
-                                        variant="outline"
-                                        size="sm"
-                                        onClick={handleReset}
-                                        className="flex items-center gap-2"
-                                    >
-                                        <RefreshCw className="h-4 w-4" />
-                                        New Evaluation
-                                    </Button>
-                                )}
-                            </div>
-                        </CardHeader>
-                        <CardContent>
-                            <form onSubmit={handleSubmit} className="space-y-4">
-                                {/* Evaluation Mode Selection - At the top */}
-                                <Label className="text-sm font-medium mb-2">Evaluation Mode</Label>
-                                <div className="space-y-3 p-4 border rounded-lg bg-card">
+                        <div>
+                            <label htmlFor="question" className="mb-2 flex items-baseline justify-between text-sm font-semibold text-ev-text">
+                                Question <span className="text-xs font-normal text-ev-muted">Optional</span>
+                            </label>
+                            <textarea
+                                id="question"
+                                rows={3}
+                                value={question}
+                                disabled={running}
+                                onChange={(e) => setQuestion(e.target.value)}
+                                placeholder="Paste the question, or leave blank and we'll read it from your sheet."
+                                className="w-full resize-none rounded-lg border border-ev-border bg-ev-bg px-3 py-2 text-sm text-ev-text placeholder:text-ev-muted/60 transition-shadow focus:border-ev-accent focus:outline-none focus:ring-2 focus:ring-ev-accent/20 disabled:opacity-60"
+                            />
+                        </div>
 
-                                    <RadioGroup
-                                        value={evaluationMode}
-                                        onValueChange={(value) => {
-                                            setEvaluationMode(value as "single" | "batch");
-                                            // Reset batch-specific state when switching modes
-                                            if (value === "single") {
-                                                setQuestionFile(null);
-                                                setNumQuestions(1);
-                                                setQuestionTexts([""]);
-                                                setUseStandardFormat(false);
-                                            }
-                                        }}
-                                        className="flex flex-start space-x-2"
-                                    >
-                                        <div className="flex items-center space-x-2">
-                                            <RadioGroupItem value="single" id="single" />
-                                            <Label htmlFor="single" className="cursor-pointer text-foreground">
-                                                Single Answer
-                                            </Label>
-                                        </div>
-                                        <div className="flex items-center space-x-2">
-                                            <RadioGroupItem value="batch" id="batch" />
-                                            <Label htmlFor="batch" className="cursor-pointer text-foreground">
-                                                Multiple Answers
-                                            </Label>
-                                        </div>
-                                    </RadioGroup>
-
-                                    {evaluationMode === "batch" && (
-                                        <div className="mt-3 pt-3 border-t space-y-2">
-                                            <div className="flex items-center space-x-2">
-                                                <Checkbox
-                                                    id="standard-format"
-                                                    checked={useStandardFormat}
-                                                    onCheckedChange={(checked) => setUseStandardFormat(checked === true)}
-                                                />
-                                                <Label htmlFor="standard-format" className="cursor-pointer text-sm">
-                                                    Use UPSC standard format
-                                                </Label>
-                                            </div>
-                                            <p className="text-xs text-muted-foreground ml-6">
-                                                2 pages for Q1-10 (10 marks), 3 pages for Q11-20 (15 marks)
-                                            </p>
-                                        </div>
-                                    )}
-                                </div>
-
-                                {/* Batch Mode: Question Input Options */}
-                                {evaluationMode === "batch" && (
-                                    <div className="space-y-4 p-4 border rounded-lg bg-secondary/50">
-                                        <Label className="text-sm font-medium">Question Reference (Optional but Recommended)</Label>
-                                        <p className="text-xs text-muted-foreground mb-3">
-                                            Provide questions to improve answer detection accuracy. Choose one option:
-                                        </p>
-
-                                        {/* Option 1: Upload Question File */}
-                                        <div className="space-y-2">
-                                            <Label className="text-sm font-medium">Option 1: Upload Question File</Label>
-                                            <div className="flex items-center justify-center w-full">
-                                                <label
-                                                    htmlFor="question-file"
-                                                    className={cn(
-                                                        "flex flex-col items-center justify-center w-full h-24 border-2 border-dashed rounded-lg cursor-pointer bg-white hover:bg-gray-50 transition-colors",
-                                                        questionFile ? "border-green-500 bg-green-50" : "border-gray-300"
-                                                    )}
-                                                >
-                                                    <div className="flex flex-col items-center justify-center pt-3 pb-3">
-                                                        {questionFile ? (
-                                                            <>
-                                                                <CheckCircle className="w-6 h-6 mb-1 text-green-500" />
-                                                                <p className="text-xs text-green-700 font-medium truncate max-w-[200px]">
-                                                                    {questionFile.name}
-                                                                </p>
-                                                                <p className="text-xs text-green-600">Click to change</p>
-                                                            </>
-                                                        ) : (
-                                                            <>
-                                                                <FileText className="w-6 h-6 mb-1 text-gray-400" />
-                                                                <p className="text-xs text-gray-500">
-                                                                    <span className="font-semibold">Click to upload</span> question paper
-                                                                </p>
-                                                                <p className="text-xs text-gray-400">PDF or Image (MAX. 10MB)</p>
-                                                            </>
-                                                        )}
-                                                    </div>
-                                                    <input
-                                                        id="question-file"
-                                                        type="file"
-                                                        className="hidden"
-                                                        onChange={(e) => {
-                                                            if (e.target.files && e.target.files[0]) {
-                                                                setQuestionFile(e.target.files[0]);
-                                                                // Clear manual questions when file is uploaded
-                                                                setNumQuestions(1);
-                                                                setQuestionTexts([""]);
-                                                            }
-                                                        }}
-                                                        accept=".pdf,image/*"
-                                                    />
-                                                </label>
-                                            </div>
-                                            {questionFile && (
-                                                <Button
-                                                    type="button"
-                                                    variant="ghost"
-                                                    size="sm"
-                                                    onClick={() => setQuestionFile(null)}
-                                                    className="text-xs"
-                                                >
-                                                    Remove question file
-                                                </Button>
-                                            )}
-                                        </div>
-
-                                        {/* Option 2: Manual Question Input */}
-                                        <div className="space-y-2 pt-2 border-t">
-                                            <div className="flex items-center justify-between">
-                                                <Label className="text-sm font-medium">Option 2: Enter Questions Manually</Label>
-                                                {!questionFile && (
-                                                    <div className="flex items-center gap-2">
-                                                        <Label className="text-xs text-muted-foreground">Number of questions:</Label>
-                                                        <Input
-                                                            type="number"
-                                                            min="1"
-                                                            max="20"
-                                                            value={numQuestions}
-                                                            onChange={(e) => {
-                                                                const num = parseInt(e.target.value) || 1;
-                                                                const clamped = Math.min(Math.max(1, num), 20);
-                                                                setNumQuestions(clamped);
-                                                                // Resize question texts array
-                                                                const newTexts = [...questionTexts];
-                                                                while (newTexts.length < clamped) {
-                                                                    newTexts.push("");
-                                                                }
-                                                                while (newTexts.length > clamped) {
-                                                                    newTexts.pop();
-                                                                }
-                                                                setQuestionTexts(newTexts);
-                                                            }}
-                                                            className="w-20 h-8 text-sm"
-                                                        />
-                                                    </div>
-                                                )}
-                                            </div>
-                                            {!questionFile && numQuestions > 0 && (
-                                                <div className="space-y-2 max-h-60 overflow-y-auto">
-                                                    {questionTexts.map((text, idx) => (
-                                                        <div key={idx} className="space-y-1">
-                                                            <Label className="text-xs text-muted-foreground">
-                                                                Question {idx + 1}:
-                                                            </Label>
-                                                            <Input
-                                                                placeholder={`Enter question ${idx + 1} text...`}
-                                                                value={text}
-                                                                onChange={(e) => {
-                                                                    const newTexts = [...questionTexts];
-                                                                    newTexts[idx] = e.target.value;
-                                                                    setQuestionTexts(newTexts);
-                                                                }}
-                                                                className="text-sm"
-                                                            />
-                                                        </div>
-                                                    ))}
-                                                </div>
-                                            )}
-                                        </div>
-                                    </div>
-                                )}
-
-                                <div className="space-y-2">
-                                    <label className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70">
-                                        {evaluationMode === "batch" ? (
-                                            <>
-                                                Answer PDF File <span className="text-red-500">*</span>{" "}
-                                                <span className="text-xs text-muted-foreground font-normal">(Multiple answers in one PDF)</span>
-                                            </>
-                                        ) : (
-                                            "Answer Files (PDF/Images) - Multiple pages supported"
-                                        )}
-                                    </label>
-                                    {evaluationMode === "batch" && (
-                                        <p className="text-xs text-red-600">
-                                            ⚠️ It supports PDF format only. Please convert to PDF before uploading.
-                                        </p>
-                                    )}
-                                    <div className="flex items-center justify-center w-full">
-                                        <label
-                                            htmlFor="dropzone-file"
-                                            className={cn(
-                                                "flex flex-col items-center justify-center w-full h-32 border-2 border-dashed rounded-lg cursor-pointer bg-gray-50 hover:bg-gray-100 transition-colors",
-                                                files.length > 0 ? "border-green-500 bg-green-50" : "border-gray-300"
-                                            )}
-                                        >
-                                            <div className="flex flex-col items-center justify-center pt-5 pb-6">
-                                                {files.length > 0 ? (
-                                                    <>
-                                                        <CheckCircle className="w-8 h-8 mb-2 text-green-500" />
-                                                        <p className="mb-2 text-sm text-green-700 font-medium">
-                                                            {files.length} file{files.length > 1 ? 's' : ''} selected
-                                                        </p>
-                                                        {evaluationMode === "batch" ? (
-                                                            <p className="text-xs text-green-600">PDF file ready</p>
-                                                        ) : (
-                                                            <p className="text-xs text-green-600">Click to add more</p>
-                                                        )}
-                                                    </>
-                                                ) : (
-                                                    <>
-                                                        <Upload className="w-8 h-8 mb-2 text-gray-400" />
-                                                        <p className="mb-2 text-sm text-gray-500">
-                                                            <span className="font-semibold">Click to upload</span> or drag and drop
-                                                        </p>
-                                                        <p className="text-xs text-gray-500">
-                                                            {evaluationMode === "batch"
-                                                                ? "PDF only (MAX. 50MB)"
-                                                                : "PDF, PNG, JPG (MAX. 10MB each)"}
-                                                        </p>
-                                                    </>
-                                                )}
-                                            </div>
-                                            <input
-                                                id="dropzone-file"
-                                                type="file"
-                                                className="hidden"
-                                                onChange={handleFileChange}
-                                                accept={evaluationMode === "batch" ? ".pdf" : ".pdf,image/*"}
-                                                multiple={evaluationMode !== "batch"}
-                                            />
-                                        </label>
-                                    </div>
-
-                                    {/* File List */}
-                                    {files.length > 0 && (
-                                        <div className="mt-3 space-y-2 max-h-40 overflow-y-auto">
-                                            {files.map((file, index) => (
-                                                <div key={index} className="flex items-center justify-between p-2 bg-white border rounded-md">
-                                                    <div className="flex items-center gap-2 flex-1 min-w-0">
-                                                        <FileText className="h-4 w-4 text-gray-400 flex-shrink-0" />
-                                                        <span className="text-sm truncate">{file.name}</span>
-                                                        <span className="text-xs text-gray-400 flex-shrink-0">({(file.size / 1024).toFixed(1)} KB)</span>
-                                                    </div>
-                                                    <Button
-                                                        type="button"
-                                                        variant="ghost"
-                                                        size="sm"
-                                                        onClick={() => removeFile(index)}
-                                                        className="h-6 w-6 p-0 flex-shrink-0"
-                                                    >
-                                                        ×
-                                                    </Button>
-                                                </div>
-                                            ))}
-                                        </div>
-                                    )}
-                                </div>
-
-                                {/* Single Mode: Question Input */}
-                                {evaluationMode === "single" && (
-                                    <div className="space-y-2">
-                                        <label className="text-sm font-medium">Question (Optional)</label>
-                                        <Input
-                                            placeholder="Enter the question text..."
-                                            value={question}
-                                            onChange={(e) => setQuestion(e.target.value)}
-                                        />
-                                        <p className="text-xs text-muted-foreground">
-                                            If left blank, AI will try to identify it from the file.
-                                        </p>
-                                    </div>
-                                )}
-
-
-                                {error && (
-                                    <div className="p-4 text-base font-semibold text-red-700 bg-red-50 rounded-lg border-2 border-red-500 flex items-center gap-3">
-                                        <AlertCircle className="h-5 w-5 flex-shrink-0" />
+                        <AnimatePresence>
+                            {error && (
+                                <motion.div
+                                    initial={{ opacity: 0, height: 0 }}
+                                    animate={{ opacity: 1, height: "auto" }}
+                                    exit={{ opacity: 0, height: 0 }}
+                                    role="alert"
+                                    className="overflow-hidden"
+                                >
+                                    <div className="flex gap-2 rounded-lg border border-ev-danger/25 bg-ev-danger/10 p-3 text-sm text-ev-danger">
+                                        <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
                                         <span>{error}</span>
                                     </div>
-                                )}
-
-                                <div className="flex gap-2">
-                                    <Button
-                                        type="submit"
-                                        className="w-full h-12 text-lg font-semibold border-2 border-primary/20 hover:border-primary/50 transition-all duration-300"
-                                        disabled={loading || files.length === 0}
-                                    >
-                                        {loading ? (
-                                            <>
-                                                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                                                {statusMessage}
-                                            </>
-                                        ) : result ? (
-                                            <>
-                                                <CheckCircle className="mr-2 h-4 w-4" />
-                                                {evaluationMode === "batch" ? "Batch Evaluated" : "Evaluated"}
-                                            </>
-                                        ) : (
-                                            evaluationMode === "batch" ? "Evaluate Batch Answers" : "Evaluate Answer"
-                                        )}
-                                    </Button>
-
-                                    {loading && (
-                                        <Button
-                                            type="button"
-                                            variant="destructive"
-                                            onClick={handleCancel}
-                                            className="shrink-0"
-                                        >
-                                            Cancel
-                                        </Button>
-                                    )}
-                                </div>
-                            </form>
-                        </CardContent>
-                    </Card>
-                </div>
-
-                {/* Results Section */}
-                <div className="lg:col-span-2 space-y-6">
-                    {result ? (
-                        <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
-                            {/* Global Reset Button in Results Header */}
-                            <div className="flex justify-between items-center bg-white p-4 rounded-lg border shadow-sm">
-                                <h2 className="text-xl font-semibold text-foreground">
-                                    {evaluationMode === "batch" ? "Batch Evaluation Results" : "Evaluation Result"}
-                                </h2>
-                                <Button
-                                    variant="outline"
-                                    onClick={handleReset}
-                                    className="flex items-center gap-2 border-primary/20 hover:border-primary/50"
-                                >
-                                    <RefreshCw className="h-4 w-4" />
-                                    New Evaluation
-                                </Button>
-                            </div>
-
-                            {evaluationMode === "batch" && (result.feedback as any).answers ? (
-                                (result.feedback as any).answers.map((answer: any, i: number) => (
-                                    <div key={answer.answer_id || i} className="pb-4">
-                                        {answer.status === 'completed' && answer.evaluation ? (
-                                            <EvaluationResultCard
-                                                result={answer.evaluation}
-                                                index={i}
-                                                files={files}
-                                                isCollapsible={true}
-                                                defaultExpanded={i === 0}
-                                            />
-                                        ) : (
-                                            <Card className="bg-red-50 border-red-100">
-                                                <CardHeader>
-                                                    <CardTitle className="text-red-900">
-                                                        Answer {i + 1} Failed
-                                                    </CardTitle>
-                                                </CardHeader>
-                                                <CardContent>
-                                                    <p className="text-red-800 font-medium">
-                                                        {answer.error || "An error occurred during evaluation of this segment."}
-                                                    </p>
-                                                </CardContent>
-                                            </Card>
-                                        )}
-                                    </div>
-                                ))
-                            ) : (
-                                <EvaluationResultCard
-                                    result={result}
-                                    files={files}
-                                    isCollapsible={true}
-                                    defaultExpanded={true}
-                                />
+                                </motion.div>
                             )}
-                        </div>
-                    ) : (
-                        <div className="h-full flex flex-col items-center justify-center text-center p-12 border-2 border-dashed rounded-lg bg-gray-50/50">
-                            <div className="bg-white p-4 rounded-full shadow-sm mb-4">
-                                <FileText className="h-8 w-8 text-gray-400" />
-                            </div>
-                            <h3 className="text-lg font-medium text-gray-900">No Evaluation Yet</h3>
-                            <p className="text-muted-foreground max-w-sm mt-2">
-                                Upload your answer sheet on the left to receive detailed AI feedback and an improved model answer.
+                        </AnimatePresence>
+
+                        <motion.button
+                            type="submit"
+                            disabled={running || files.length === 0}
+                            whileTap={{ scale: 0.98 }}
+                            className="flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-ev-accent text-sm font-semibold text-white shadow-sm transition-colors hover:bg-ev-accent-hover disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                            {running ? (
+                                <>
+                                    <Loader2 className="h-4 w-4 animate-spin" /> Evaluating…
+                                </>
+                            ) : (
+                                <>Evaluate answer</>
+                            )}
+                        </motion.button>
+                    </motion.form>
+
+                    {history && history.length > 0 && (
+                        <motion.div
+                            initial={{ opacity: 0, y: 12 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            transition={{ delay: 0.1 }}
+                            className="rounded-2xl border border-ev-border bg-ev-surface p-2 shadow-sm"
+                        >
+                            <p className="flex items-center gap-1.5 px-3 pb-1 pt-2 text-xs font-semibold uppercase tracking-wide text-ev-muted">
+                                <History className="h-3.5 w-3.5" /> Recent
                             </p>
-                        </div>
+                            <div className="max-h-72 overflow-y-auto">
+                                {history.map((h) => {
+                                    const active = h._id === evaluationId;
+                                    const Icon =
+                                        h.status === "completed" ? CheckCircle2 : h.status === "failed" || h.status === "cancelled" ? XCircle : Clock;
+                                    return (
+                                        <button
+                                            key={h._id}
+                                            type="button"
+                                            onClick={() => setEvaluationId(h._id)}
+                                            className={cn(
+                                                "flex w-full items-start gap-2.5 rounded-lg px-3 py-2 text-left transition-colors",
+                                                active ? "bg-ev-accent/10" : "hover:bg-ev-subtle",
+                                            )}
+                                        >
+                                            <Icon
+                                                className={cn(
+                                                    "mt-0.5 h-4 w-4 shrink-0",
+                                                    h.status === "completed" && "text-ev-success",
+                                                    (h.status === "failed" || h.status === "cancelled") && "text-ev-muted/60",
+                                                    (h.status === "queued" || h.status === "processing") && "animate-pulse text-ev-accent",
+                                                )}
+                                            />
+                                            <span className="min-w-0">
+                                                <span className={cn("line-clamp-2 text-sm", active ? "font-medium text-ev-text" : "text-ev-text/90")}>
+                                                    {h.question || "Untitled answer"}
+                                                </span>
+                                                <span className="text-xs text-ev-muted">{timeAgo(h.createdAt)}</span>
+                                            </span>
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                        </motion.div>
                     )}
-                </div>
+                </aside>
+
+                {/* Right: progress / report / empty */}
+                <main className="min-w-0">
+                    <AnimatePresence mode="wait">
+                        {running ? (
+                            <EvaluationProgress
+                                key="progress"
+                                stage={stage}
+                                startedAt={evaluation?.createdAt ?? null}
+                                fileCount={evaluation?.files.length ?? files.length}
+                                onCancel={evaluationId ? () => cancelEvaluation({ evaluationId }) : undefined}
+                            />
+                        ) : evaluation?.status === "completed" && evaluation.result ? (
+                            <motion.div key={`report-${evaluation._id}`} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+                                <EvaluationReport result={evaluation.result} />
+                            </motion.div>
+                        ) : evaluation && (evaluation.status === "failed" || evaluation.status === "cancelled") ? (
+                            <motion.div
+                                key="failed"
+                                initial={{ opacity: 0, y: 12 }}
+                                animate={{ opacity: 1, y: 0 }}
+                                exit={{ opacity: 0 }}
+                                className="rounded-2xl border border-ev-border bg-ev-surface p-8 text-center shadow-sm"
+                            >
+                                <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-ev-danger/10">
+                                    <XCircle className="h-6 w-6 text-ev-danger" />
+                                </div>
+                                <p className="text-base font-semibold text-ev-text">
+                                    {evaluation.status === "cancelled" ? "Evaluation cancelled" : "This evaluation didn't finish"}
+                                </p>
+                                {evaluation.status === "failed" && evaluation.error && (
+                                    <p className="mx-auto mt-2 max-w-md text-sm text-ev-muted">{evaluation.error}</p>
+                                )}
+                                <button
+                                    type="button"
+                                    onClick={() => setEvaluationId(null)}
+                                    className="mt-5 rounded-lg bg-ev-accent px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-ev-accent-hover"
+                                >
+                                    Try again
+                                </button>
+                            </motion.div>
+                        ) : evaluationId && evaluation === undefined ? (
+                            <motion.div key="loading" initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-4">
+                                <div className="ev-shimmer h-40 rounded-2xl" />
+                                <div className="ev-shimmer h-24 rounded-2xl" />
+                                <div className="ev-shimmer h-24 rounded-2xl" />
+                            </motion.div>
+                        ) : (
+                            <motion.div
+                                key="empty"
+                                initial={{ opacity: 0, y: 12 }}
+                                animate={{ opacity: 1, y: 0 }}
+                                exit={{ opacity: 0 }}
+                                className="flex min-h-[420px] flex-col items-center justify-center rounded-2xl border border-dashed border-ev-border bg-ev-subtle/50 p-10 text-center"
+                            >
+                                <motion.div
+                                    animate={{ y: [0, -6, 0] }}
+                                    transition={{ duration: 3, repeat: Infinity, ease: "easeInOut" }}
+                                    className="mb-5 flex h-14 w-14 items-center justify-center rounded-2xl bg-ev-surface shadow-sm ring-1 ring-ev-border"
+                                >
+                                    <Sparkles className="h-6 w-6 text-ev-accent" />
+                                </motion.div>
+                                <p className="text-base font-semibold text-ev-text">Your feedback will appear here</p>
+                                <p className="mt-2 max-w-sm text-sm text-ev-muted">
+                                    You&apos;ll see the examiner&apos;s verdict, your strengths and gaps, margin comments, and what a
+                                    top answer would have covered.
+                                </p>
+                            </motion.div>
+                        )}
+                    </AnimatePresence>
+                </main>
             </div>
         </div>
+    );
+}
+
+export default function EvaluatePage() {
+    return (
+        <Suspense fallback={null}>
+            <EvaluatePageInner />
+        </Suspense>
     );
 }

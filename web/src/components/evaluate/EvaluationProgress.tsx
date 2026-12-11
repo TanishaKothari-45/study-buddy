@@ -67,17 +67,17 @@ export function EvaluationProgress({
 
             <div className="p-6">
                 <div className="mb-5 flex items-baseline justify-between">
-                    <h3 className="text-base font-semibold text-ev-text">Evaluating your answer</h3>
+                    <p className="text-base font-semibold text-ev-text">Evaluating your answer</p>
                     {elapsed && <span className="font-mono text-xs tabular-nums text-ev-muted">{elapsed}</span>}
                 </div>
 
-                <ol className="relative space-y-4">
+                <div role="list" className="relative space-y-4">
                     {STEPS.map((step, i) => {
                         const done = i < activeIndex;
                         const active = i === activeIndex;
                         const Icon = step.icon;
                         return (
-                            <li key={step.id} className="relative flex gap-3">
+                            <div role="listitem" key={step.id} className="relative flex gap-3">
                                 {i < STEPS.length - 1 && (
                                     <div className="absolute left-[15px] top-8 h-[calc(100%-8px)] w-px bg-ev-border">
                                         <motion.div
@@ -119,10 +119,10 @@ export function EvaluationProgress({
                                         </motion.p>
                                     )}
                                 </div>
-                            </li>
+                            </div>
                         );
                     })}
-                </ol>
+                </div>
 
                 {onCancel && (
                     <div className="mt-6 flex justify-end border-t border-ev-border pt-4">

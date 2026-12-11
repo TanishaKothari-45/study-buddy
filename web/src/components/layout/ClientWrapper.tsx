@@ -39,6 +39,17 @@ function ProtectedContent({ children }: { children: React.ReactNode }) {
         if (!isLoading && user && routeDisabled) router.replace(homeRoute());
     }, [isLoading, user, routeDisabled, router]);
 
+    // Signed-in users have no reason to see the login or sign-up form.
+    const onAuthForm = pathname === "/login" || pathname === "/signup";
+    React.useEffect(() => {
+        if (!isLoading && user && onAuthForm) router.replace(homeRoute());
+    }, [isLoading, user, onAuthForm, router]);
+
+    // Login and sign-up pages don't need to wait for the auth check.
+    if (isPublicRoute) {
+        return <>{children}</>;
+    }
+
     // Show loading state while checking auth
     if (isLoading) {
         return (

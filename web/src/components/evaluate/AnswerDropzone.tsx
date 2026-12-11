@@ -122,10 +122,10 @@ export function AnswerDropzone({
                 />
             </motion.button>
 
-            <ul className="space-y-2">
+            <div className="space-y-2">
                 <AnimatePresence initial={false}>
                     {files.map((file, index) => (
-                        <motion.li
+                        <motion.div
                             key={`${file.name}-${file.size}`}
                             layout
                             initial={{ opacity: 0, y: -6, height: 0 }}
@@ -155,10 +155,10 @@ export function AnswerDropzone({
                                     <X className="h-4 w-4" />
                                 </button>
                             </div>
-                        </motion.li>
+                        </motion.div>
                     ))}
                 </AnimatePresence>
-            </ul>
+            </div>
         </div>
     );
 }
