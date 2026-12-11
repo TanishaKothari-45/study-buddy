@@ -42,6 +42,16 @@ export default defineSchema({
     /** Same shape the FastAPI backend returned, so the result card is unchanged. */
     result: v.optional(v.any()),
     error: v.optional(v.string()),
+    /** Which Gemini model wrote the evaluation. */
+    evaluatorModel: v.optional(v.string()),
+    /** Claude's review of Gemini's evaluation (the "judge"). */
+    judgeStatus: v.optional(
+      v.union(v.literal("pending"), v.literal("running"), v.literal("completed"), v.literal("failed"), v.literal("skipped")),
+    ),
+    judgeModel: v.optional(v.string()),
+    judge: v.optional(v.any()),
+    judgeError: v.optional(v.string()),
+    judgeUsage: v.optional(v.object({ inputTokens: v.number(), outputTokens: v.number() })),
     createdAt: v.number(),
     startedAt: v.optional(v.number()),
     completedAt: v.optional(v.number()),

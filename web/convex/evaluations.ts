@@ -111,6 +111,11 @@ export const get = query({
       createdAt: evaluation.createdAt,
       startedAt: evaluation.startedAt ?? null,
       completedAt: evaluation.completedAt ?? null,
+      evaluatorModel: evaluation.evaluatorModel ?? null,
+      judgeStatus: evaluation.judgeStatus ?? null,
+      judgeModel: evaluation.judgeModel ?? null,
+      judge: evaluation.judge ?? null,
+      judgeError: evaluation.judgeError ?? null,
       files,
     };
   },
@@ -175,16 +180,57 @@ export const setStage = internalMutation({
 });
 
 export const complete = internalMutation({
-  args: { evaluationId: v.id("evaluations"), result: v.any() },
-  handler: async (ctx, { evaluationId, result }) => {
+  args: { evaluationId: v.id("evaluations"), result: v.any(), evaluatorModel: v.string() },
+  handler: async (ctx, { evaluationId, result, evaluatorModel }) => {
     const evaluation = await ctx.db.get(evaluationId);
     if (evaluation === null || evaluation.status !== "processing") return;
     await ctx.db.patch(evaluationId, {
       status: "completed",
       stage: "finalizing",
       result,
+      evaluatorModel,
+      judgeStatus: "pending",
       completedAt: Date.now(),
     });
+    // Claude reviews Gemini's evaluation in the background.
+    await ctx.scheduler.runAfter(0, internal.judge.run, { evaluationId });
+  },
+});
+
+const judgeStatus = v.union(
+  v.literal("pending"),
+  v.literal("running"),
+  v.literal("completed"),
+  v.literal("failed"),
+  v.literal("skipped"),
+);
+
+export const setJudge = internalMutation({
+  args: {
+    evaluationId: v.id("evaluations"),
+    judgeStatus,
+    judgeModel: v.optional(v.string()),
+    judge: v.optional(v.any()),
+    judgeError: v.optional(v.string()),
+    judgeUsage: v.optional(v.object({ inputTokens: v.number(), outputTokens: v.number() })),
+  },
+  handler: async (ctx, { evaluationId, ...patch }) => {
+    const evaluation = await ctx.db.get(evaluationId);
+    if (evaluation === null) return;
+    await ctx.db.patch(evaluationId, patch);
+  },
+});
+
+/** Run Claude's review again, e.g. after changing the judge prompt or adding the key. */
+export const rerunJudge = mutation({
+  args: { evaluationId: v.id("evaluations") },
+  handler: async (ctx, { evaluationId }) => {
+    const userId = await requireUser(ctx);
+    const evaluation = await ctx.db.get(evaluationId);
+    if (evaluation === null || evaluation.userId !== userId || evaluation.status !== "completed") return;
+    if (evaluation.judgeStatus === "running" || evaluation.judgeStatus === "pending") return;
+    await ctx.db.patch(evaluationId, { judgeStatus: "pending", judgeError: undefined });
+    await ctx.scheduler.runAfter(0, internal.judge.run, { evaluationId });
   },
 });
 

@@ -79,11 +79,12 @@ export const run = internalAction({
       });
       const fileParts = uploaded.map((f) => createPartFromUri(f.uri!, f.mimeType!));
 
+      const evaluatorModel = process.env.GEMINI_MODEL_PRO ?? DEFAULT_MODEL;
       let responseText = "";
       for (let attempt = 1; ; attempt++) {
         try {
           const response = await ai.models.generateContent({
-            model: process.env.GEMINI_MODEL_PRO ?? DEFAULT_MODEL,
+            model: evaluatorModel,
             contents: [{ role: "user", parts: [...fileParts, { text: userPrompt }] }],
             config: {
               systemInstruction: EVALUATION_SYSTEM_PROMPT,
@@ -105,6 +106,7 @@ export const run = internalAction({
       const parsed = parseEvaluationResponse(responseText);
       await ctx.runMutation(internal.evaluations.complete, {
         evaluationId,
+        evaluatorModel,
         result: {
           question: evaluation.providedQuestion || parsed.question,
           student_answer: "Answer extracted by Gemini",

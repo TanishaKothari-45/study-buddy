@@ -11,6 +11,7 @@ import type { Id } from "@convex/_generated/dataModel";
 import { AnswerDropzone } from "@/components/evaluate/AnswerDropzone";
 import { EvaluationProgress, type EvaluationStage } from "@/components/evaluate/EvaluationProgress";
 import { EvaluationReport } from "@/components/evaluate/EvaluationReport";
+import { JudgeReview } from "@/components/evaluate/JudgeReview";
 import { cn } from "@/lib/utils";
 
 function errorMessage(err: unknown): string {
@@ -41,6 +42,7 @@ function EvaluatePageInner() {
     const generateUploadUrl = useMutation(api.evaluations.generateUploadUrl);
     const createEvaluation = useMutation(api.evaluations.create);
     const cancelEvaluation = useMutation(api.evaluations.cancel);
+    const rerunJudge = useMutation(api.evaluations.rerunJudge);
     const evaluation = useQuery(api.evaluations.get, evaluationId ? { evaluationId } : "skip");
     const history = useQuery(api.evaluations.listMine);
 
@@ -260,6 +262,14 @@ function EvaluatePageInner() {
                             />
                         ) : evaluation?.status === "completed" && evaluation.result ? (
                             <motion.div key={`report-${evaluation._id}`} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+                                <JudgeReview
+                                    status={evaluation.judgeStatus}
+                                    review={evaluation.judge}
+                                    error={evaluation.judgeError}
+                                    judgeModel={evaluation.judgeModel}
+                                    evaluatorModel={evaluation.evaluatorModel}
+                                    onRerun={() => rerunJudge({ evaluationId: evaluation._id })}
+                                />
                                 <EvaluationReport result={evaluation.result} />
                             </motion.div>
                         ) : evaluation && (evaluation.status === "failed" || evaluation.status === "cancelled") ? (
