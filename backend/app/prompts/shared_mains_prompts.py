@@ -482,6 +482,15 @@ Explicitly flag:
 
 Treat directive misalignment as a major scoring weakness, even if factual content is strong.
 
+- If the question has more than one directive, judge each one.
+- This section judges HOW the answer handled the task the directive sets
+  (e.g. described instead of explained, one-sided instead of balanced, no
+  judgement where one was asked). Missing content belongs in critical gaps;
+  do not repeat it here.
+- Point to the answer: name the part of the student's answer each finding is about.
+- Write in plain, everyday English, as if talking to the student. No examiner or
+  academic jargon; if a simpler word exists, use it. Spell out short forms.
+
 **DIRECTIVE_DECODER (Examiner Lens)**:
 {DIRECTIVE_DECODER}
 
@@ -756,15 +765,11 @@ You MUST return ONLY a valid JSON object in the following structure:
 
     "directive_alignment": {{
       "directive_identified": "Directive word(s) used in the question",
-      "alignment_assessment": "Assessment of how well the answer followed the directive",
+      "alignment_assessment": "Labelled lines, each on a new line. 'Verdict:' Aligned / Partly aligned / Not aligned, and the main reason in one plain sentence. 'Needed:' what each directive asks for in this question, one line per directive. 'Your answer:' what the answer actually did for each directive, naming the part of the answer. 'Missing:' 2-3 lines on how the answer fell short of the directive and why that costs marks.",
       "issues_if_any": [
-        "Overly descriptive",
-        "Lacks evaluation",
-        "One-sided",
-        "Incomplete coverage",
-        "Excessive irrelevance"
+        "Choose ONLY the labels that genuinely apply to this answer, as many or as few as are true (none, one, or several). Use the exact wording from this list: 'Too descriptive', 'Causes or effects not explained', 'No judgement or conclusion', 'One-sided', 'No clear position', 'No comparison', 'Steps or sequence missing', 'Claims not backed up', 'Suggestions too vague', 'A part not answered', 'Parts answered unevenly', 'Too brief for the directive', 'Too much on minor points', 'Off-topic'. If a real issue is not on the list, add it as 'Other: <short plain phrase>'. Leave the list empty if the answer follows the directive."
       ],
-      "how_to_improve": "How to better align the answer with the directive"
+      "how_to_improve": "2-3 concrete steps, each tied to a named part of the student's answer, saying what to change so it aligns better with the directive."
     }},
 
     "evidence_feedback": "Critical assessment of how effectively evidence (data, reports, examples) was used across different parts of the answer. Identify all points where evidence was correctly used, where it was missing despite being expected, and where specific reports or data could have strengthened otherwise correct arguments. Focus on missed opportunities that cap marks, not just factual absence.",

@@ -401,16 +401,23 @@ export function EvaluationReport({ result }: { result: AnyRecord }) {
             {directive && (directive.directive_identified || directive.alignment_assessment) && (
                 <Section icon={Compass} title="Directive alignment" subtitle="Did the answer do what the question asked?" defaultOpen={false}>
                     {directive.directive_identified && (
-                        <p className="mb-3">
-                            <span className="text-ev-muted">Directive: </span>
+                        <div className="mb-3 flex flex-wrap items-center gap-2">
+                            <span className="text-ev-muted">Directive:</span>
                             <Chip tone="accent">{directive.directive_identified}</Chip>
-                        </p>
+                            {asArray<string>(directive.issues_if_any)
+                                .filter((t) => typeof t === "string" && t.trim() && t.length <= 80)
+                                .map((t, i) => (
+                                    <span key={i} className="rounded-full bg-ev-warning/10 px-2.5 py-0.5 text-xs font-medium text-ev-warning">
+                                        {t}
+                                    </span>
+                                ))}
+                        </div>
                     )}
-                    {directive.alignment_assessment && <p className="text-ev-text/90">{directive.alignment_assessment}</p>}
+                    {asText(directive.alignment_assessment) && <BlueprintLines text={directive.alignment_assessment} />}
                     {directive.how_to_improve && (
                         <div className="mt-4 rounded-lg bg-ev-subtle p-3">
                             <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-ev-muted">How to improve</p>
-                            <p>{directive.how_to_improve}</p>
+                            <p className="whitespace-pre-line">{directive.how_to_improve}</p>
                         </div>
                     )}
                 </Section>
