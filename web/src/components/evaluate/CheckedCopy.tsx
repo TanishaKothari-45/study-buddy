@@ -392,17 +392,31 @@ export function CheckedCopy({ fb, top }: { fb: AnyRecord; top: Set<AnyRecord> })
     });
     if (subPages.length === 0) parts.flat().forEach((x) => tail.push({ key: x.key, boxed: false, node: x.node() }));
 
-    // Number marks in the order the notes are read, page by page.
+    // Number marks in the order the notes are read, page by page. A page with many marks
+    // repeats as several slides, PER_SLIDE marks each; part cards travel with the next mark.
+    const PER_SLIDE = 2;
     let num = 0;
-    const slides: Slide[] = perPage.map((list, si) => {
-        const marks: Mark[] = [];
-        const notes: Note[] = list.map((x) => {
-            if (!x.spot) return { key: x.key, boxed: false, node: x.node() };
+    const slides: Slide[] = [];
+    perPage.forEach((list, si) => {
+        let cur: Slide = { sp: si, marks: [], notes: [] };
+        for (const x of list) {
+            if (x.spot && cur.marks.length >= PER_SLIDE) {
+                // Unmarked notes since the last mark (a part card, Covered) move with this mark.
+                let cut = cur.notes.length;
+                while (cut > 0 && !cur.notes[cut - 1].num) cut--;
+                const carry = cur.notes.splice(cut);
+                slides.push(cur);
+                cur = { sp: si, marks: [], notes: carry };
+            }
+            if (!x.spot) {
+                cur.notes.push({ key: x.key, boxed: false, node: x.node() });
+                continue;
+            }
             num += 1;
-            marks.push({ box: x.spot.box, num, kind: x.spot.kind });
-            return { key: x.key, boxed: true, num, node: x.node(num) };
-        });
-        return { sp: si, marks, notes };
+            cur.marks.push({ box: x.spot.box, num, kind: x.spot.kind });
+            cur.notes.push({ key: x.key, boxed: true, num, node: x.node(num) });
+        }
+        slides.push(cur);
     });
 
     return (
@@ -487,27 +501,28 @@ function Slides({ slides, subPages }: { slides: Slide[]; subPages: SubPage[] }) 
     };
     if (slides.length === 0) return null;
     const cur = slides[Math.min(active, slides.length - 1)];
-    const marked = cur.marks.length;
-    const label = `Page ${cur.sp + 1} of ${slides.length}${marked ? ` · ${marked} mark${marked > 1 ? "s" : ""}` : ""}`;
+    const ofPage = slides.filter((x) => x.sp === cur.sp);
+    const pageCount = new Set(slides.map((x) => x.sp)).size;
+    const label = `Page ${cur.sp + 1} of ${pageCount}${ofPage.length > 1 ? ` · ${ofPage.indexOf(cur) + 1} of ${ofPage.length}` : ""}`;
     const navBtn = "flex h-9 min-w-9 items-center justify-center rounded-full border border-ev-border bg-ev-surface px-3 text-sm font-semibold text-ev-text disabled:opacity-30";
     const nav = (
         <div className="flex items-center justify-between gap-2">
-            <button type="button" className={navBtn} onClick={() => go(active - 1)} disabled={active === 0} aria-label="Previous page">‹</button>
+            <button type="button" className={navBtn} onClick={() => go(active - 1)} disabled={active === 0} aria-label="Previous">‹</button>
             <div className="flex flex-col items-center gap-1">
                 <span className="text-xs font-semibold uppercase tracking-wide text-ev-muted">{label}</span>
                 <span className="flex flex-wrap justify-center gap-1">
-                    {slides.map((_, i) => (
+                    {slides.map((x, i) => (
                         <button
                             key={i}
                             type="button"
-                            aria-label={`Page ${i + 1}`}
+                            aria-label={`Slide ${i + 1}, page ${x.sp + 1}`}
                             onClick={() => go(i)}
-                            className={cn("h-2 rounded-full transition-all", i === active ? "w-5 bg-[#d0201a]" : "w-2 bg-ev-border")}
+                            className={cn("h-2 rounded-full transition-all", i === active ? "w-5 bg-[#d0201a]" : "w-2 bg-ev-border", i > 0 && slides[i - 1].sp !== x.sp && "ml-2")}
                         />
                     ))}
                 </span>
             </div>
-            <button type="button" className={navBtn} onClick={() => go(active + 1)} disabled={active >= slides.length - 1} aria-label="Next page">›</button>
+            <button type="button" className={navBtn} onClick={() => go(active + 1)} disabled={active >= slides.length - 1} aria-label="Next">›</button>
         </div>
     );
     return (
