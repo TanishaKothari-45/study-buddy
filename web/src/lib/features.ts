@@ -2,7 +2,8 @@
  * Feature gating for staged launches.
  *
  * NEXT_PUBLIC_ENABLED_FEATURES is a comma-separated list, e.g. "evaluation"
- * for the evaluation-only launch. Unset or "all" enables every feature.
+ * for the evaluation-only launch. "all" enables every feature.
+ * Unset means the current launch (evaluation only), so a local run looks like production.
  * Keep the names in sync with ENABLED_FEATURES in backend/app/api/v1/router.py.
  */
 export type Feature =
@@ -26,9 +27,12 @@ export const FEATURE_ROUTES: Record<Feature, string> = {
 
 const ALL_FEATURES = Object.keys(FEATURE_ROUTES) as Feature[];
 
+/** What ships today. Used when NEXT_PUBLIC_ENABLED_FEATURES is not set. */
+const LAUNCHED = "evaluation";
+
 function parseEnabled(raw: string | undefined): Set<Feature> {
-    const value = (raw ?? "all").trim().toLowerCase();
-    if (!value || value === "all") return new Set(ALL_FEATURES);
+    const value = (raw?.trim() || LAUNCHED).toLowerCase();
+    if (value === "all") return new Set(ALL_FEATURES);
     return new Set(
         value
             .split(",")

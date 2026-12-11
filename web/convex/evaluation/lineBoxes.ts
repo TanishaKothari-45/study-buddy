@@ -60,7 +60,7 @@ const MIN_BOX_SIZE = 8;
  * Keep a box only when it is plausible. A wrong red box hurts trust more than
  * no box, so anything doubtful is dropped and that line falls back to the typed quote.
  */
-export function cleanBox(raw: unknown, pageCount: number): { page: number; box: [number, number, number, number] } | null {
+export function cleanBox(raw: unknown, pageCount: number, maxHeight = MAX_BOX_HEIGHT): { page: number; box: [number, number, number, number] } | null {
   if (!isRec(raw)) return null;
   const page = Number(raw.page);
   const b = raw.box_2d;
@@ -68,7 +68,7 @@ export function cleanBox(raw: unknown, pageCount: number): { page: number; box: 
   if (!Array.isArray(b) || b.length !== 4 || !b.every((n) => typeof n === "number" && Number.isFinite(n))) return null;
   const [ymin, xmin, ymax, xmax] = b.map((n) => Math.max(0, Math.min(1000, Math.round(n as number))));
   if (ymax - ymin < MIN_BOX_SIZE || xmax - xmin < MIN_BOX_SIZE) return null;
-  if (ymax - ymin > MAX_BOX_HEIGHT) return null;
+  if (ymax - ymin > maxHeight) return null;
   return { page, box: [ymin, xmin, ymax, xmax] };
 }
 
@@ -92,7 +92,25 @@ export function dropDuplicates(boxes: LineBox[]): LineBox[] {
   return boxes.filter((_, i) => !bad.has(i));
 }
 
-export function locatePrompt(quotes: string[]): string {
+/** Key under which the student's drawing (diagram, map, flowchart) is stored. */
+export const DRAWING_KEY = "__drawing__";
+
+/** What the student drew, from the report, when there is something to find on the page. */
+export function drawingToFind(feedback: unknown): string {
+  if (!isRec(feedback) || !isRec(feedback.visual_feedback)) return "";
+  const d = feedback.visual_feedback.you_drew;
+  if (!isRec(d) || d.verdict === "none" || typeof d.what !== "string") return "";
+  return d.what.trim();
+}
+
+export function locatePrompt(quotes: string[], drawing = ""): string {
+  const draw = drawing
+    ? `\n\nAlso find the student's drawing described here and return its page and a box around the whole drawing as "drawing": ${JSON.stringify(drawing)}. If there is no such drawing, return null for drawing.`
+    : "";
+  return locateQuotesPrompt(quotes) + draw;
+}
+
+function locateQuotesPrompt(quotes: string[]): string {
   return `These are photos of a handwritten answer, in page order (page 1 first). Below is a numbered list of short quotes copied from this answer. For each quote, find where those exact words are written. Return the page number (starting at 1) and a box around just those words as box_2d: [ymin, xmin, ymax, xmax], scaled 0 to 1000 on that page. If the words run over two lines, box both lines. If you can't find the words, return null for box_2d. Never guess a place.
 
 ${quotes.map((q, i) => `${i + 1}. "${q}"`).join("\n")}`;
@@ -112,6 +130,11 @@ export const LOCATE_RESPONSE_SCHEMA = {
         },
         required: ["n"],
       },
+    },
+    drawing: {
+      type: "object",
+      nullable: true,
+      properties: { page: { type: "integer" }, box_2d: { type: "array", items: { type: "number" }, nullable: true } },
     },
   },
   required: ["lines"],

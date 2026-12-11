@@ -25,6 +25,8 @@ import { blueprintLines } from "@/lib/blueprintLines";
 import { CountUp, Highlight, ScoreRing } from "@/components/evaluate/motion";
 import { MarginNote, PhotoStrip, usePhotoBox } from "@/components/evaluate/PhotoStrip";
 import { quoteFromWhere } from "@convex/evaluation/lineBoxes";
+import { CheckedCopy } from "@/components/evaluate/CheckedCopy";
+import { usePhotoPages } from "@/components/evaluate/PhotoStrip";
 
 /* The result shape comes from the evaluator (see convex/evaluation/prompts.ts).
    The model can leave fields out, so everything here is read defensively. */
@@ -191,6 +193,53 @@ function Section({
     );
 }
 
+/** A card whose body folds away under its heading. Open by default; nothing inside is changed. */
+function Fold({
+    label,
+    className,
+    labelClassName = "text-ev-muted",
+    children,
+    footer,
+}: {
+    label: ReactNode;
+    className?: string;
+    labelClassName?: string;
+    children: ReactNode;
+    footer?: ReactNode;
+}) {
+    const [open, setOpen] = useState(true);
+    return (
+        <div className={cn("overflow-hidden rounded-2xl border shadow-sm", className ?? "border-ev-border bg-ev-surface")}>
+            <button
+                type="button"
+                onClick={() => setOpen((o) => !o)}
+                aria-expanded={open}
+                className="flex min-h-[48px] w-full items-center gap-2 px-4 py-3 text-left sm:px-6"
+            >
+                <span className={cn("flex min-w-0 flex-1 items-center gap-2 text-xs font-semibold uppercase tracking-wide", labelClassName)}>{label}</span>
+                <motion.span animate={{ rotate: open ? 180 : 0 }} transition={{ duration: 0.2 }}>
+                    <ChevronDown className="h-4 w-4 text-ev-muted" />
+                </motion.span>
+            </button>
+            <AnimatePresence initial={false}>
+                {open && (
+                    <motion.div
+                        key="content"
+                        initial={{ height: 0, opacity: 0 }}
+                        animate={{ height: "auto", opacity: 1 }}
+                        exit={{ height: 0, opacity: 0 }}
+                        transition={{ duration: 0.25, ease: "easeInOut" }}
+                        className="overflow-hidden"
+                    >
+                        <div className="px-4 pb-4 sm:px-6 sm:pb-6">{children}</div>
+                    </motion.div>
+                )}
+            </AnimatePresence>
+            {footer && <div className="px-4 pb-4 sm:px-6 sm:pb-6">{footer}</div>}
+        </div>
+    );
+}
+
 function BulletList({ items, marker = "accent" }: { items: string[]; marker?: "accent" | "success" | "danger" }) {
     const dot = { accent: "bg-ev-accent", success: "bg-ev-success", danger: "bg-ev-danger" }[marker];
     return (
@@ -220,7 +269,7 @@ const STATUS_STYLE: Record<string, { icon: typeof Target; color: string; label: 
     missing: { icon: CircleX, color: "text-ev-danger", label: "Missing" },
 };
 
-function SeverityTag({ severity }: { severity?: string }) {
+export function SeverityTag({ severity }: { severity?: string }) {
     if (!severity) return null;
     if (severity === "critical") {
         return <span className="rounded-full bg-ev-danger px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-white">Critical</span>;
@@ -230,7 +279,7 @@ function SeverityTag({ severity }: { severity?: string }) {
     return <span className={cn("rounded-full px-2 py-0.5 text-[11px] font-semibold", style.badge)}>{style.label}</span>;
 }
 
-const VERDICT_STYLE: Record<string, string> = {
+export const VERDICT_STYLE: Record<string, string> = {
     weak: "bg-ev-warning/10 text-ev-warning",
     "off-topic": "bg-ev-subtle text-ev-muted",
     "wrong fact": "bg-ev-danger/10 text-ev-danger",
@@ -287,7 +336,7 @@ function YourLine({ line }: { line: AnyRecord }) {
 }
 
 /** Extra ways to strengthen a point, from the research or lasting references. The student picks one or two. */
-function FixOptions({ options }: { options: unknown }) {
+export function FixOptions({ options }: { options: unknown }) {
     const list = asArray<AnyRecord>(options).filter((o) => asText(o.add));
     if (list.length === 0) return null;
     return (
@@ -399,7 +448,7 @@ function ReviewItem({ it, isTop }: { it: AnyRecord; isTop: boolean }) {
     );
 }
 
-function GroupSummary({ text }: { text: string }) {
+export function GroupSummary({ text }: { text: string }) {
     const lines = text.split("\n").map((l) => l.trim()).filter(Boolean);
     return (
         <div className="mt-1 space-y-1 text-sm text-ev-muted">
@@ -441,7 +490,7 @@ const DREW_STYLE: Record<string, string> = {
     "not relevant": "bg-ev-danger/10 text-ev-danger",
 };
 
-function YouDrew({ d }: { d: AnyRecord }) {
+export function YouDrew({ d }: { d: AnyRecord }) {
     const verdict = asText(d.verdict);
     return (
         <div className="space-y-1.5 rounded-lg border border-ev-border p-3">
@@ -699,12 +748,15 @@ function VerdictCard({ verdict, strengths }: { verdict: AnyRecord; strengths: st
     const workOn = asArray<string>(verdict.work_on);
     const boosters = asArray<AnyRecord>(verdict.mark_boosters);
     return (
-        <div className="rounded-2xl border border-ev-border bg-ev-surface p-4 shadow-sm sm:p-6">
-            <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-ev-muted">
-                <MessageSquareQuote className="h-4 w-4 text-ev-accent" /> Examiner&apos;s verdict
-            </p>
+        <Fold
+            label={
+                <>
+                    <MessageSquareQuote className="h-4 w-4 text-ev-accent" /> Examiner&apos;s verdict
+                </>
+            }
+        >
             {/* Top line and score side by side */}
-            <div className="mt-3 flex items-start gap-4">
+            <div className="flex items-start gap-4">
                 <div className="min-w-0 flex-1">
                     <p className="text-base font-bold leading-snug text-ev-text sm:text-lg">{verdict.top_line}</p>
                     {asText(score.why) && <p className="mt-1 text-sm text-ev-muted">{score.why}</p>}
@@ -766,7 +818,7 @@ function VerdictCard({ verdict, strengths }: { verdict: AnyRecord; strengths: st
                     </div>
                 )}
             </div>
-        </div>
+        </Fold>
     );
 }
 
@@ -792,48 +844,53 @@ function TopFixQuote({ line }: { line: AnyRecord }) {
 
 /** Quick view: the top fixes from the review, with one button to open everything. */
 function TopFixesCard({ items, onShowAll }: { items: AnyRecord[]; onShowAll: () => void }) {
-    return (
-        <div className="rounded-2xl border border-ev-border bg-ev-surface p-4 shadow-sm sm:p-6">
-            {items.length > 0 && (
-                <>
-                    <VerdictLabel icon={Target} tone="text-ev-danger">Top fixes from the full review</VerdictLabel>
-                    <ul className="space-y-3">
-                        {items.map((it, i) => {
-                            const line = asArray<AnyRecord>(it.your_lines)[0];
-                            const fix = asText(it.fix) || asText(line?.fix);
-                            return (
-                                <li key={i} className="rounded-lg bg-ev-subtle p-3 text-sm leading-relaxed">
-                                    <div className="mb-1 flex flex-wrap items-center gap-2">
-                                        <SeverityTag severity={asText(it.severity)} />
-                                        <span className="font-semibold text-ev-text">{asText(it.element)}</span>
-                                    </div>
-                                    {line && <TopFixQuote line={line} />}
-                                    {fix && (
-                                        <p className="mt-1 text-ev-text/90">
-                                            <span className="font-semibold text-ev-success">Fix: </span>
-                                            {fix}
-                                        </p>
-                                    )}
-                                </li>
-                            );
-                        })}
-                    </ul>
-                </>
-            )}
+    const button = (
+        <>
             <button
                 type="button"
                 onClick={onShowAll}
-                className={cn(
-                    "w-full rounded-xl bg-ev-accent px-4 py-3 text-sm font-semibold text-white transition-colors hover:bg-ev-accent-hover",
-                    items.length > 0 && "mt-4",
-                )}
+                className="w-full rounded-xl bg-ev-accent px-4 py-3 text-sm font-semibold text-white transition-colors hover:bg-ev-accent-hover"
             >
                 See the full review
             </button>
             <p className="mt-2 text-center text-xs text-ev-muted">
                 Part-by-part review, fact check, diagrams, presentation, directive, current affairs and the ideal structure
             </p>
-        </div>
+        </>
+    );
+    if (items.length === 0) return <div className="rounded-2xl border border-ev-border bg-ev-surface p-4 shadow-sm sm:p-6">{button}</div>;
+    return (
+        <Fold
+            labelClassName="text-ev-danger"
+            label={
+                <>
+                    <Target className="h-4 w-4" /> Top fixes from the full review
+                </>
+            }
+            footer={button}
+        >
+            <ul className="space-y-3">
+                {items.map((it, i) => {
+                    const line = asArray<AnyRecord>(it.your_lines)[0];
+                    const fix = asText(it.fix) || asText(line?.fix);
+                    return (
+                        <li key={i} className="rounded-lg bg-ev-subtle p-3 text-sm leading-relaxed">
+                            <div className="mb-1 flex flex-wrap items-center gap-2">
+                                <SeverityTag severity={asText(it.severity)} />
+                                <span className="font-semibold text-ev-text">{asText(it.element)}</span>
+                            </div>
+                            {line && <TopFixQuote line={line} />}
+                            {fix && (
+                                <p className="mt-1 text-ev-text/90">
+                                    <span className="font-semibold text-ev-success">Fix: </span>
+                                    {fix}
+                                </p>
+                            )}
+                        </li>
+                    );
+                })}
+            </ul>
+        </Fold>
     );
 }
 
@@ -875,6 +932,11 @@ export function EvaluationReport({ result }: { result: AnyRecord }) {
     const missingCount = reviewItems.filter((it) => it.status === "missing").length;
     const weakCount = reviewItems.filter((it) => it.status === "weak").length;
     // Quick view: verdict, habit and top fixes first; the full review one tap away. Nothing is removed.
+    // Checked copy: the whole answer with red boxes and every note, when the photos have boxes.
+    const photo = usePhotoPages();
+    const canCheck = merged && photo.boxes.size > 0 && photo.pages.some((p) => p.url && p.contentType.startsWith("image/"));
+    const [view, setView] = useState<"dashboard" | "page">("dashboard");
+    const pageView = canCheck && view === "page";
     const [fullReview, setFullReview] = useState(false);
     const showFull = !merged || fullReview;
     const top = merged ? topFixes(review) : new Set<AnyRecord>();
@@ -889,8 +951,16 @@ export function EvaluationReport({ result }: { result: AnyRecord }) {
             className="space-y-4"
         >
             {/* Summary */}
-            <motion.div variants={item} className="overflow-hidden rounded-2xl border border-ev-border bg-ev-surface shadow-sm">
-                <div className="bg-gradient-to-br from-ev-accent/10 via-transparent to-transparent p-4 sm:p-6">
+            <motion.div variants={item}>
+            <Fold
+                label={
+                    <>
+                        <ListChecks className="h-4 w-4 text-ev-accent" /> Question and summary
+                    </>
+                }
+            >
+            <div className="-mx-4 -mb-4 overflow-hidden sm:-mx-6 sm:-mb-6">
+                <div className="bg-gradient-to-br from-ev-accent/10 via-transparent to-transparent px-4 pb-4 sm:px-6 sm:pb-6">
                     <motion.div
                         className="mb-3 flex flex-wrap gap-2"
                         variants={{ hidden: {}, show: { transition: { staggerChildren: 0.06, delayChildren: 0.15 } } }}
@@ -926,18 +996,25 @@ export function EvaluationReport({ result }: { result: AnyRecord }) {
                         </>
                     )}
                 </div>
+            </div>
+            </Fold>
             </motion.div>
 
             {/* Verdict: one card for new evaluations, the older cards otherwise */}
             {verdict ? (
                 <motion.div variants={item} className="space-y-4">
                     {asText(fb.strategy_tip) && (
-                        <div className="rounded-2xl border border-ev-accent/25 bg-ev-accent/10 px-4 py-3.5 sm:px-5">
-                            <p className="mb-1 flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-ev-accent">
-                                <Lightbulb className="h-4 w-4" /> Habit for your next answer
-                            </p>
+                        <Fold
+                            className="border-ev-accent/25 bg-ev-accent/10"
+                            labelClassName="text-ev-accent"
+                            label={
+                                <>
+                                    <Lightbulb className="h-4 w-4" /> Habit for your next answer
+                                </>
+                            }
+                        >
                             <p className="text-sm leading-relaxed text-ev-text">{fb.strategy_tip}</p>
-                        </div>
+                        </Fold>
                     )}
                     <VerdictCard verdict={verdict} strengths={strengths} />
                     {merged && !fullReview && <TopFixesCard items={[...top]} onShowAll={() => setFullReview(true)} />}
@@ -1053,7 +1130,26 @@ export function EvaluationReport({ result }: { result: AnyRecord }) {
             {/* Merged review */}
             {merged && (
                 <Section icon={ListChecks} title="Your answer vs the ideal" tone="danger" subtitle="Part by part: what you covered, what was weak or missing, and the fix" count={reviewItems.length}>
-                    <AnswerVsIdeal groups={review} top={top} />
+                    {canCheck && (
+                        <div className="mb-4 flex rounded-xl bg-ev-subtle p-1" role="tablist" aria-label="How to show the review">
+                            {(["dashboard", "page"] as const).map((v) => (
+                                <button
+                                    key={v}
+                                    type="button"
+                                    role="tab"
+                                    aria-selected={view === v}
+                                    onClick={() => setView(v)}
+                                    className={cn(
+                                        "flex-1 rounded-lg py-2 text-sm font-semibold transition-colors",
+                                        view === v ? "bg-ev-surface text-ev-text shadow-sm" : "text-ev-muted",
+                                    )}
+                                >
+                                    {v === "dashboard" ? "Dashboard view" : "Page view"}
+                                </button>
+                            ))}
+                        </div>
+                    )}
+                    {pageView ? <CheckedCopy fb={fb} top={top} /> : <AnswerVsIdeal groups={review} top={top} />}
                 </Section>
             )}
 

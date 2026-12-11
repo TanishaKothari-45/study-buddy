@@ -36,6 +36,13 @@ export function PhotoStripProvider({
     return <PhotoCtx.Provider value={value}>{children}</PhotoCtx.Provider>;
 }
 
+/** All pages and boxes, for the whole-page checked copy. */
+export function usePhotoPages() {
+    return useContext(PhotoCtx);
+}
+
+export { keyOf as photoKey };
+
 /** The photo strip for a quote, or null when this line wasn't placed on the photo. */
 export function usePhotoBox(quote: unknown) {
     const { pages, boxes } = useContext(PhotoCtx);

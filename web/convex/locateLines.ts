@@ -10,6 +10,8 @@ import {
   LOCATE_RESPONSE_SCHEMA,
   cleanBox,
   collectQuotes,
+  DRAWING_KEY,
+  drawingToFind,
   dropDuplicates,
   locatePrompt,
 } from "./evaluation/lineBoxes";
@@ -34,8 +36,10 @@ export const run = internalAction({
       await ctx.runMutation(internal.evaluations.setLineBoxes, { evaluationId, lineBoxStatus, lineBoxes, lineBoxNote });
     };
 
-    const quotes = collectQuotes((evaluation.result as { feedback?: unknown }).feedback);
-    if (quotes.length === 0) return save("skipped", undefined, "No quoted lines to place.");
+    const feedback = (evaluation.result as { feedback?: unknown }).feedback;
+    const quotes = collectQuotes(feedback);
+    const drawing = drawingToFind(feedback);
+    if (quotes.length === 0 && !drawing) return save("skipped", undefined, "No quoted lines to place.");
     if (!evaluation.files.every((f) => f.contentType.startsWith("image/"))) {
       return save("skipped", undefined, "Answer was uploaded as a PDF; photo strips need photos.");
     }
@@ -51,7 +55,7 @@ export const run = internalAction({
       metadata: { evaluation_id: evaluationId },
     });
     const model = process.env.LOCATE_MODEL || process.env.GEMINI_MODEL_PRO || DEFAULT_MODEL;
-    const prompt = locatePrompt(quotes);
+    const prompt = locatePrompt(quotes, drawing);
     const gen = tracer.start("find lines on photo", {
       type: "generation",
       model,
@@ -77,7 +81,7 @@ export const run = internalAction({
         contents: [{ role: "user", parts }],
         config: { responseMimeType: "application/json", responseJsonSchema: LOCATE_RESPONSE_SCHEMA, temperature: 0 },
       });
-      const parsed = JSON.parse(res.text ?? "{}") as { lines?: unknown[] };
+      const parsed = JSON.parse(res.text ?? "{}") as { lines?: unknown[]; drawing?: unknown };
       const found: LineBox[] = [];
       for (const raw of parsed.lines ?? []) {
         const n = Number((raw as { n?: unknown })?.n);
@@ -86,6 +90,9 @@ export const run = internalAction({
         if (quote && clean && !found.some((b) => b.quote === quote)) found.push({ quote, ...clean });
       }
       const kept = dropDuplicates(found);
+      // A drawing can be tall; only check it is on a real page and inside it.
+      const drew = drawing ? cleanBox(parsed.drawing, evaluation.files.length, 1000) : null;
+      if (drew) kept.push({ quote: DRAWING_KEY, ...drew });
       gen.end({
         output: parsed,
         usage: geminiUsage(res.usageMetadata),
