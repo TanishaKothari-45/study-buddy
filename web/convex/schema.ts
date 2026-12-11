@@ -62,7 +62,9 @@ export default defineSchema({
     /** Marks used for answers whose marks can't be read from the sheet. */
     defaultMarks: v.optional(v.union(v.literal(10), v.literal(15))),
     createdAt: v.number(),
-  }).index("by_user", ["userId", "createdAt"]),
+  })
+    .index("by_user", ["userId", "createdAt"])
+    .index("by_status", ["status"]),
 
   evaluations: defineTable({
     userId: v.id("users"),
@@ -99,12 +101,18 @@ export default defineSchema({
     judge: v.optional(v.any()),
     judgeError: v.optional(v.string()),
     judgeUsage: v.optional(v.object({ inputTokens: v.number(), outputTokens: v.number() })),
+    /** When Claude's review was last queued; the watchdog uses it. */
+    judgeStartedAt: v.optional(v.number()),
     // Current-affairs research done before grading (see convex/research.ts).
     research: v.optional(v.any()),
     createdAt: v.number(),
+    /** Set when an existing evaluation is queued again (e.g. new marks in a batch). */
+    queuedAt: v.optional(v.number()),
     startedAt: v.optional(v.number()),
     completedAt: v.optional(v.number()),
   })
     .index("by_user", ["userId", "createdAt"])
-    .index("by_user_status", ["userId", "status"]),
+    .index("by_user_status", ["userId", "status"])
+    .index("by_status", ["status"])
+    .index("by_judge_status", ["judgeStatus"]),
 });
