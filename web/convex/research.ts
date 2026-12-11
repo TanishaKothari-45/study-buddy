@@ -162,7 +162,8 @@ const PLAN_SCHEMA = {
   additionalProperties: false,
 } as const;
 
-const MAX_QUERIES = 12;
+/** Hard cap on web searches per answer, planned queries and the one allowed retry together. */
+const MAX_QUERIES = 7;
 const JOB_ORDER: Record<AngleJob, number> = { fact_check: 0, ideal_gap: 1, extra: 2 };
 
 function planSystemPrompt(today: string, paper?: GsPaper | null) {
@@ -195,10 +196,10 @@ Taxonomy (id | path | usual angles):
 ${taxonomyForPrompt(paper)}`;
 }
 
-function searchSystemPrompt(today: string, maxFindings: number, maxMustUse: number) {
+function searchSystemPrompt(today: string, maxFindings: number, maxMustUse: number, maxSearches: number) {
   return `You research recent developments for grading a UPSC Mains answer. Today is ${today}.
 
-Run the planned searches with the web_search tool in the plan's order: fact_check angles first, then ideal_gap, then extra. Refine a query if it returns nothing useful. Then return at most ${maxFindings} findings.
+Run the planned searches with the web_search tool in the plan's order: fact_check angles first, then ideal_gap, then extra. Run each planned query once and do not add searches beyond the plan. You have ${maxSearches} searches in total. Only if a search is left over after every planned query has run, and a planned search returned nothing useful, you may retry that one search once with different wording. Then return at most ${maxFindings} findings.
 
 Rules for findings:
 - Only developments from the last 24 months before ${today}, unless an older item is still the defining reference (say so).
@@ -357,6 +358,11 @@ ${planForSearch}`,
   let finalText = "";
   let searches = 0;
 
+  // At most one retry on top of the plan, never more than MAX_QUERIES in all.
+  const maxSearches = Math.min(MAX_QUERIES, totalQueries + 1);
+  // Dynamic filtering runs in a code sandbox; a resumed turn must reuse it.
+  let containerId: string | undefined;
+
   for (let i = 0; i <= MAX_PAUSE_RESUMES + 2; i++) {
     let msg;
     try {
@@ -370,12 +376,14 @@ ${planForSearch}`,
         // the earlier search results at the cache price instead of full price.
         cache_control: { type: "ephemeral" },
         output_config: { effort: searchEffort },
-        system: searchSystemPrompt(today, maxFindings, maxMustUse),
+        system: searchSystemPrompt(today, maxFindings, maxMustUse, maxSearches),
+        ...(containerId ? { container: containerId } : {}),
         tools: [
           {
             type: "web_search_20260318",
             name: "web_search",
-            max_uses: Math.min(MAX_QUERIES + 2, totalQueries + 2),
+            // On a resumed turn, only the searches still left.
+            max_uses: Math.max(1, maxSearches - searches),
             allowed_domains: allowed,
           },
         ],
@@ -398,6 +406,7 @@ ${planForSearch}`,
     inputTokens += msg.usage.input_tokens;
     outputTokens += msg.usage.output_tokens;
     searches += msg.usage.server_tool_use?.web_search_requests ?? 0;
+    if (msg.container?.id) containerId = msg.container.id;
 
     for (const block of msg.content) {
       if (block.type === "server_tool_use" && block.name === "web_search") {
