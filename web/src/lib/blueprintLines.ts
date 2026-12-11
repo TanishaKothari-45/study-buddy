@@ -97,3 +97,22 @@ export function blueprintLines(text: string): BlueprintLine[] {
   }
   return out;
 }
+
+const str = (v: unknown): string => (typeof v === "string" ? v : "");
+
+/** The ideal structure's lines for one part: Start with / Why it matters, the Part's dimensions, or Sum up / Way ahead. */
+export function idealFor(group: string, structure: Record<string, unknown>): { label: string; text: string }[] {
+    const g = group.toLowerCase();
+    const toRows = (lines: BlueprintLine[]) =>
+        lines.flatMap((l) => (l.kind === "label" ? [{ label: l.label, text: l.text }] : l.kind === "text" ? [{ label: "", text: l.text }] : []));
+    if (g.includes("intro")) return toRows(blueprintLines(str(structure.introduction)));
+    if (g.includes("conclu")) return toRows(blueprintLines(str(structure.conclusion)));
+    const n = g.match(/part\s*(\d+)/)?.[1];
+    if (!n) return [];
+    const lines = blueprintLines(str(structure.body));
+    const start = lines.findIndex((l) => l.kind === "part" && new RegExp(`part\s*${n}\b`, "i").test(l.label));
+    if (start < 0) return [];
+    const end = lines.findIndex((l, i) => i > start && l.kind === "part");
+    return toRows(lines.slice(start + 1, end < 0 ? undefined : end));
+}
+

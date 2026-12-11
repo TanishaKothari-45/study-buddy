@@ -654,12 +654,13 @@ export function researchForGradingPrompt(r: Research): string {
       (f) =>
         `- "${f.student_line || f.dimension || ""}": ${f.check || "checked"}.${f.correct_value ? ` Correct: ${f.correct_value}.` : ""} ${f.finding} (${meta(f)})`,
     );
+  const ids = findingIds(r);
   const byPriority = (p: string) =>
     all
       .filter((f) => f.job !== "fact_check" && (f.priority ?? "useful") === p)
       .map(
         (f) =>
-          `- [${f.dimension || "question"}] ${f.finding} · Status: ${f.status || "n/a"} · ${meta(f)}` +
+          `- ${ids.get(f)} [${f.dimension || "question"}] ${f.finding} · Status: ${f.status || "n/a"} · ${meta(f)}` +
           (p === "must-use" ? `\n  Fits: ${f.student_line ? `"${f.student_line}"` : "gap: nothing in the answer"}` : ""),
       );
   // The research planner's outline of what an ideal answer needs, as a cross-check for the blueprint.
@@ -689,7 +690,58 @@ How to use this research:
 - Copy every number with what it measures, what it is credited to and its date, exactly as the finding states it. A rate of total change is not the share of one cause. Never add "record", "first", "highest", "worst" or a cause that the finding does not state. If you are unsure, quote the finding's own words.
 - Each MUST-USE finding the answer lacks goes in current_affairs_feedback.add at "must have" (never lower).
 - These findings replace Steps 1 to 2.5 and any instruction to search: do not list findings of your own, and do not use recent facts from memory that are not here.
-- If you leave a MUST-USE finding unused, say where it should go.`;
+- If you leave a MUST-USE finding unused, say where it should go.
+- Each finding has a number (F1, F2…). Whenever you use a finding, in a fix option or in current_affairs_feedback, put its number in "uses". Every MUST-USE and USEFUL finding must be used at least once.
+- A finding can be an option on more than one fix only if it truly fits each; it still goes once in current_affairs_feedback.`;
+}
+
+/** F1, F2… for every non-fact-check finding, in research order. Same numbers in the prompt and the safety net. */
+function findingIds(r: Research): Map<ResearchFinding, string> {
+  const ids = new Map<ResearchFinding, string>();
+  (r.findings ?? []).filter((f) => f.job !== "fact_check").forEach((f, i) => ids.set(f, `F${i + 1}`));
+  return ids;
+}
+
+/**
+ * Safety net: every MUST-USE and USEFUL finding must reach the student. Gemini is told
+ * to tag each finding it uses ("uses": ["F3"]); any that no item names is added to
+ * current_affairs_feedback.add here, using the research step's own placement and
+ * "why it matters" line. Returns the ids that were added.
+ */
+export function addMissedFindings(feedback: Record<string, unknown>, r: Research | undefined): string[] {
+  if (!r || r.status !== "completed" || !r.findings?.length) return [];
+  const used = new Set<string>();
+  const walk = (x: unknown): void => {
+    if (Array.isArray(x)) x.forEach(walk);
+    else if (x && typeof x === "object") {
+      for (const [k, v] of Object.entries(x)) {
+        if (k === "uses" && Array.isArray(v)) v.forEach((u) => typeof u === "string" && used.add(u.trim().toUpperCase()));
+        else walk(v);
+      }
+    }
+  };
+  walk(feedback);
+  const added: string[] = [];
+  const ca = (feedback.current_affairs_feedback && typeof feedback.current_affairs_feedback === "object"
+    ? feedback.current_affairs_feedback
+    : (feedback.current_affairs_feedback = {})) as Record<string, unknown>;
+  const add = Array.isArray(ca.add) ? (ca.add as unknown[]) : (ca.add = []) as unknown[];
+  for (const [f, id] of findingIds(r)) {
+    const p = f.priority ?? "useful";
+    if (p === "optional" || used.has(id)) continue;
+    add.push({
+      level: p === "must-use" ? "must have" : "good to have",
+      development: f.finding,
+      date: f.date,
+      where: f.student_line ? `next to your line: "${f.student_line}"` : f.dimension || "",
+      how_to_link: f.why_it_matters,
+      why: "",
+      uses: [id],
+      auto_added: true,
+    });
+    added.push(id);
+  }
+  return added;
 }
 
 export function researchForJudge(r: Research | undefined | null): string | null {

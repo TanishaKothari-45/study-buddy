@@ -595,14 +595,38 @@ A. HOW IT IS LAID OUT
   first, why it costs marks. Comment on each part separately, even if briefly.
 - Every summary ENDS with a line starting "Evidence:" on this part's use of evidence
   (what kind is missing or incomplete, or "fine in this part").
-- Then one item for every line or dimension of the ideal structure in that group:
-  covered (a tick, no comment needed), weak, or missing. Weak and missing items get a
-  severity. A missing item also gets one comment and one fix. A weak item gets NO
-  comment or fix of its own: they go on the student's lines listed under it.
+- Then one item for every line or dimension of the ideal structure in that group,
+  in the same order: covered, weak, or missing. Never merge two ideal lines into one
+  item (for example, Sum up and Way ahead are always two items, even when one student
+  sentence touches both). Each item names the ideal-structure line it checks in
+  "ideal_line", using that line's label exactly as written in the ideal structure:
+  "Start with", "Why it matters", the dimension name (e.g. "Economic", "For",
+  "Against", "Judgement"), "Sum up" or "Way ahead". Leave it empty in "Other points
+  you wrote".
+- A covered item gets one short "done_well" line naming what the student did for it
+  (for example "You defined it with the right article"). No fix.
+- Weak and missing items get a severity and one "comment": a single plain sentence
+  on what should change compared with the ideal line, in whatever form fits: a point
+  that is missing, one that is there but thin, vague or imprecise, or one that could
+  be done better another way. Do not force every comment into "X is missing". Build
+  in why it matters in this spot of the answer (what it does for the examiner here,
+  or what later part it sets up). Never a general reason that would fit any answer
+  ("examiners value this"). Examples: "Missed the major contemporary driver of albedo
+  reduction in the Himalayas: black carbon deposition." / "Describes the winds
+  correctly but stays general; naming the regional climatology would show why the
+  Himalayas behave differently."
+- A missing item also gets one fix. A weak item's fixes go on the student's lines
+  listed under it; the line comments speak only about those exact words and never
+  repeat the item comment.
 - Under a weak item, and in "Other points you wrote", list the student's lines that
   need attention: the exact words ("you_wrote"), a verdict (weak / off-topic /
-  wrong fact), an evidence tag, a one-line comment and a fix. Every weak item lists
-  at least the one line that shows the weakness. Skip lines that are fine.
+  wrong fact), an evidence tag, a one-line comment, a fix, and a margin note.
+  "you_wrote" is copied from the page character for character: the student's own
+  spelling, abbreviations and mistakes, no "...", no rewording, no joining of words
+  from different places. Quote only the words the comment is about, usually 3 to 15
+  words. If the writing can't be read clearly, quote the part you can read.
+  Every weak item lists at least the one line that shows the weakness. Skip lines
+  that are fine.
 - Say each thing once. The comment says what is wrong; the fix says what to do.
   Never restate the comment in the fix, and never repeat a point already made on
   another line.
@@ -707,7 +731,16 @@ F. HOW TO WRITE
 - Plain, everyday English, as if talking to the student. No academic or examiner
   jargon; if a simpler word exists, use it. Spell out short forms.
 - Quotes are short and exact, as written on the page.
-- Every missing item and every listed line has one concrete fix.
+- Every missing item and every listed line has one concrete fix. You are not limited
+  to one suggestion: where more than one MUST-USE or USEFUL research finding, or
+  lasting reference, fits the point (even if the student used it partly or not at
+  all), you may add them in "options" so the student can choose. Each option is one
+  short line saying what to add and its source and year, plus where it goes: the
+  introduction, this point, a new point for a missing dimension, or the conclusion.
+  Use options only where they help; when one fix is enough, leave "options" empty.
+  Never invent an option, and never repeat the same option under two items.
+- The word-limit rule in D limits what the student should add to the answer, not
+  how many options you show.
 - A number only with its source and year, the same everywhere in the evaluation.
 
 **RULE 9 — MARK BOOSTERS (LASTING REFERENCES)**:
@@ -928,7 +961,8 @@ You MUST return ONLY a valid JSON object in the following structure:
           "date": "Month and year",
           "where": "Where it goes: '<Part> > <dimension>', or 'next to your line: \"<quote>\"'",
           "how_to_link": "One short plain line showing how this development supports the point it goes with (a short model sentence the student could write is fine)",
-          "why": "One plain line on what it adds to the answer"
+          "why": "One plain line on what it adds to the answer",
+          "uses": ["The research finding number(s) this item comes from, e.g. F2"]
         }}
       ],
       "more": [
@@ -963,18 +997,23 @@ You MUST return ONLY a valid JSON object in the following structure:
         "summary": "1-2 plain lines: main weakness first, why it costs marks. Ends with a line starting 'Evidence:'",
         "items": [
           {{
+            "ideal_line": "Label of the ideal-structure line this item checks, exactly as in the ideal structure: 'Start with', 'Why it matters', a dimension name, 'For', 'Against', 'Judgement', 'Sum up' or 'Way ahead'. Empty in 'Other points you wrote'",
             "element": "Ideal-structure line or dimension (in 'Other points you wrote': a short name for the point)",
             "status": "covered | weak | missing",
+            "done_well": "Covered items only: one short plain line on what the student did for this line",
             "severity": "critical | high | medium | low (weak or missing only)",
-            "comment": "Missing items only: one plain line on what is absent and why it costs marks",
+            "comment": "Weak or missing items: one plain sentence on what should change compared with the ideal line (missing, thin, imprecise, or could be done better), with why it matters in this spot built in",
             "fix": "Missing items only: what to add, naming specific evidence",
+            "options": [{{ "add": "Missing items only (Rule 8F): one short option with its source and year", "where": "introduction | this point | new point: <dimension> | conclusion", "uses": ["F1"] }}],
             "your_lines": [
               {{
-                "you_wrote": "Exact short quote of a student line that needs attention",
+                "you_wrote": "Exact short quote of a student line that needs attention, copied character for character",
                 "verdict": "weak | off-topic | wrong fact",
                 "evidence": "missing | incomplete | not needed",
                 "comment": "One plain line",
-                "fix": "One concrete change"
+                "fix": "One concrete change",
+                "options": [{{ "add": "One short option with its source and year (Rule 8F)", "where": "introduction | this point | new point: <dimension> | conclusion", "uses": ["F1"] }}],
+                "margin_note": "2 to 5 plain words, like a teacher's note in the margin of a checked copy. Names the problem or the fix, never both"
               }}
             ]
           }}
@@ -983,11 +1022,11 @@ You MUST return ONLY a valid JSON object in the following structure:
     ],
 
     "fact_errors": [
-      {{ "you_wrote": "Exact quote", "correct": "The correct fact, with its source", "why_it_matters": "One plain line" }}
+      {{ "you_wrote": "Exact quote, copied character for character", "correct": "The correct fact, with its source", "why_it_matters": "One plain line", "margin_note": "The correct fact in at most 5 words" }}
     ],
 
     "presentation": [
-      {{ "you_wrote": "Exact quote, or empty for a whole-answer point", "comment": "One plain line. Never comment on diagrams, maps or flowcharts here; they go in visual_feedback", "fix": "One concrete change", "severity": "high | medium | low" }}
+      {{ "you_wrote": "Exact quote copied character for character, or empty for a whole-answer point", "comment": "One plain line. Never comment on diagrams, maps or flowcharts here; they go in visual_feedback", "fix": "One concrete change", "severity": "high | medium | low" }}
     ]
 
   }}

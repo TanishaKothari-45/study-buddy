@@ -11,6 +11,15 @@
 const str = { type: "string" };
 const strArray = { type: "array", items: str };
 
+const fixOptions = {
+  type: "array",
+  items: {
+    type: "object",
+    properties: { add: str, where: str, uses: strArray },
+    required: ["add", "where"],
+  },
+};
+
 const yourLine = {
   type: "object",
   properties: {
@@ -19,6 +28,8 @@ const yourLine = {
     evidence: { type: "string", enum: ["missing", "incomplete", "not needed"] },
     comment: str,
     fix: str,
+    options: fixOptions,
+    margin_note: str,
   },
   required: ["you_wrote", "verdict", "evidence", "comment", "fix"],
 };
@@ -26,11 +37,14 @@ const yourLine = {
 const reviewItem = {
   type: "object",
   properties: {
+    ideal_line: str,
     element: str,
     status: { type: "string", enum: ["covered", "weak", "missing"] },
+    done_well: str,
     severity: { type: "string", enum: ["critical", "high", "medium", "low"] },
     comment: str,
     fix: str,
+    options: fixOptions,
     your_lines: { type: "array", items: yourLine },
   },
   required: ["element", "status"],
@@ -113,7 +127,7 @@ export const EVALUATION_RESPONSE_SCHEMA = {
           type: "array",
           items: {
             type: "object",
-            properties: { you_wrote: str, correct: str, why_it_matters: str },
+            properties: { you_wrote: str, correct: str, why_it_matters: str, margin_note: str },
             required: ["you_wrote", "correct", "why_it_matters"],
           },
         },
@@ -197,6 +211,7 @@ export const EVALUATION_RESPONSE_SCHEMA = {
                   where: str,
                   how_to_link: str,
                   why: str,
+                  uses: strArray,
                 },
                 required: ["level", "development", "date", "where", "how_to_link", "why"],
               },

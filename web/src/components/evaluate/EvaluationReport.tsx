@@ -21,8 +21,12 @@ import {
     ThumbsUp,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { blueprintLines } from "@/lib/blueprintLines";
+import { blueprintLines, idealFor } from "@/lib/blueprintLines";
 import { CountUp, Highlight, ScoreRing } from "@/components/evaluate/motion";
+import { MarginNote, PhotoStrip, usePhotoBox } from "@/components/evaluate/PhotoStrip";
+import { quoteFromWhere } from "@convex/evaluation/lineBoxes";
+import { CheckedCopy } from "@/components/evaluate/CheckedCopy";
+import { usePhotoPages } from "@/components/evaluate/PhotoStrip";
 
 /* The result shape comes from the evaluator (see convex/evaluation/prompts.ts).
    The model can leave fields out, so everything here is read defensively. */
@@ -189,6 +193,53 @@ function Section({
     );
 }
 
+/** A card whose body folds away under its heading. Open by default; nothing inside is changed. */
+function Fold({
+    label,
+    className,
+    labelClassName = "text-ev-muted",
+    children,
+    footer,
+}: {
+    label: ReactNode;
+    className?: string;
+    labelClassName?: string;
+    children: ReactNode;
+    footer?: ReactNode;
+}) {
+    const [open, setOpen] = useState(true);
+    return (
+        <div className={cn("overflow-hidden rounded-2xl border shadow-sm", className ?? "border-ev-border bg-ev-surface")}>
+            <button
+                type="button"
+                onClick={() => setOpen((o) => !o)}
+                aria-expanded={open}
+                className="flex min-h-[48px] w-full items-center gap-2 px-4 py-3 text-left sm:px-6"
+            >
+                <span className={cn("flex min-w-0 flex-1 items-center gap-2 text-xs font-semibold uppercase tracking-wide", labelClassName)}>{label}</span>
+                <motion.span animate={{ rotate: open ? 180 : 0 }} transition={{ duration: 0.2 }}>
+                    <ChevronDown className="h-4 w-4 text-ev-muted" />
+                </motion.span>
+            </button>
+            <AnimatePresence initial={false}>
+                {open && (
+                    <motion.div
+                        key="content"
+                        initial={{ height: 0, opacity: 0 }}
+                        animate={{ height: "auto", opacity: 1 }}
+                        exit={{ height: 0, opacity: 0 }}
+                        transition={{ duration: 0.25, ease: "easeInOut" }}
+                        className="overflow-hidden"
+                    >
+                        <div className="px-4 pb-4 sm:px-6 sm:pb-6">{children}</div>
+                    </motion.div>
+                )}
+            </AnimatePresence>
+            {footer && <div className="px-4 pb-4 sm:px-6 sm:pb-6">{footer}</div>}
+        </div>
+    );
+}
+
 function BulletList({ items, marker = "accent" }: { items: string[]; marker?: "accent" | "success" | "danger" }) {
     const dot = { accent: "bg-ev-accent", success: "bg-ev-success", danger: "bg-ev-danger" }[marker];
     return (
@@ -218,7 +269,7 @@ const STATUS_STYLE: Record<string, { icon: typeof Target; color: string; label: 
     missing: { icon: CircleX, color: "text-ev-danger", label: "Missing" },
 };
 
-function SeverityTag({ severity }: { severity?: string }) {
+export function SeverityTag({ severity }: { severity?: string }) {
     if (!severity) return null;
     if (severity === "critical") {
         return <span className="rounded-full bg-ev-danger px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-white">Critical</span>;
@@ -228,7 +279,7 @@ function SeverityTag({ severity }: { severity?: string }) {
     return <span className={cn("rounded-full px-2 py-0.5 text-[11px] font-semibold", style.badge)}>{style.label}</span>;
 }
 
-const VERDICT_STYLE: Record<string, string> = {
+export const VERDICT_STYLE: Record<string, string> = {
     weak: "bg-ev-warning/10 text-ev-warning",
     "off-topic": "bg-ev-subtle text-ev-muted",
     "wrong fact": "bg-ev-danger/10 text-ev-danger",
@@ -243,6 +294,8 @@ const HL_COLOR: Record<string, string> = {
 
 function YourLine({ line }: { line: AnyRecord }) {
     const evidence = asText(line.evidence);
+    const photo = usePhotoBox(line.you_wrote);
+    const note = asText(line.margin_note);
     return (
         <div className="space-y-1 rounded-lg bg-ev-subtle p-3 text-sm">
             <div className="flex flex-wrap items-center gap-1.5">
@@ -255,13 +308,20 @@ function YourLine({ line }: { line: AnyRecord }) {
                     <span className="rounded-full bg-ev-info/10 px-2 py-0.5 text-[11px] font-semibold text-ev-info">Evidence {evidence}</span>
                 )}
             </div>
-            {asText(line.you_wrote) && (
-                <p className="text-ev-muted">
-                    <span className="font-medium">You wrote: </span>
-                    <span className="italic text-ev-text/90">
-                        “<Highlight color={HL_COLOR[asText(line.verdict)] ?? "hsl(var(--warning) / 0.22)"}>{line.you_wrote}</Highlight>”
-                    </span>
-                </p>
+            {photo ? (
+                <div className="space-y-1.5 pt-1">
+                    <PhotoStrip url={photo.url} box={photo.box} alt={`You wrote: ${asText(line.you_wrote)}`} />
+                    {note && <MarginNote className="block">{note}</MarginNote>}
+                </div>
+            ) : (
+                asText(line.you_wrote) && (
+                    <p className="text-ev-muted">
+                        <span className="font-medium">You wrote: </span>
+                        <span className="italic text-ev-text/90">
+                            “<Highlight color={HL_COLOR[asText(line.verdict)] ?? "hsl(var(--warning) / 0.22)"}>{line.you_wrote}</Highlight>”
+                        </span>
+                    </p>
+                )
             )}
             {asText(line.comment) && <p className="text-ev-text/90">{line.comment}</p>}
             {asText(line.fix) && (
@@ -270,11 +330,123 @@ function YourLine({ line }: { line: AnyRecord }) {
                     {line.fix}
                 </p>
             )}
+            <FixOptions options={line.options} />
         </div>
     );
 }
 
-function ReviewItem({ it, isTop }: { it: AnyRecord; isTop: boolean }) {
+/** Extra ways to strengthen a point, from the research or lasting references. The student picks one or two. */
+export function FixOptions({ options }: { options: unknown }) {
+    const list = asArray<AnyRecord>(options).filter((o) => asText(o.add));
+    if (list.length === 0) return null;
+    return (
+        <div className="mt-1 rounded-md bg-ev-success/5 px-3 py-2">
+            <p className="text-xs font-semibold uppercase tracking-wide text-ev-success">Or pick from</p>
+            <ul className="mt-1 space-y-1">
+                {list.map((o, i) => (
+                    <li key={i} className="flex gap-2 text-ev-text/90">
+                        <span aria-hidden className="text-ev-success">•</span>
+                        <span>
+                            {o.add}
+                            {asText(o.where) && <span className="text-ev-muted"> · {o.where}</span>}
+                        </span>
+                    </li>
+                ))}
+            </ul>
+        </div>
+    );
+}
+
+function FactQuote({ f }: { f: AnyRecord }) {
+    const photo = usePhotoBox(f.you_wrote);
+    const note = asText(f.margin_note);
+    if (photo) {
+        return (
+            <div className="space-y-1.5">
+                <PhotoStrip url={photo.url} box={photo.box} alt={`You wrote: ${asText(f.you_wrote)}`} />
+                {note && <MarginNote className="block">{note}</MarginNote>}
+            </div>
+        );
+    }
+    if (!asText(f.you_wrote)) return null;
+    return (
+        <p className="text-ev-muted">
+            <span className="font-medium">You wrote: </span>
+            <span className="italic">“{f.you_wrote}”</span>
+        </p>
+    );
+}
+
+function PresentationQuote({ p }: { p: AnyRecord }) {
+    const photo = usePhotoBox(p.you_wrote);
+    if (photo) {
+        return (
+            <div className="space-y-1.5">
+                <SeverityTag severity={asText(p.severity)} />
+                <PhotoStrip url={photo.url} box={photo.box} alt={`You wrote: ${asText(p.you_wrote)}`} />
+            </div>
+        );
+    }
+    return (
+        <div className="flex flex-wrap items-center gap-2">
+            <SeverityTag severity={asText(p.severity)} />
+            {asText(p.you_wrote) && <span className="italic text-ev-muted">“{p.you_wrote}”</span>}
+        </div>
+    );
+}
+
+/** Current affairs: the place on the student's page where a development should go. */
+function AddHereStrip({ where }: { where: unknown }) {
+    const photo = usePhotoBox(quoteFromWhere(where));
+    if (!photo) return null;
+    return (
+        <div className="mb-2 space-y-1">
+            <PhotoStrip url={photo.url} box={photo.box} alt={`Add it near: ${quoteFromWhere(where)}`} />
+            <MarginNote className="block">Add this here ↓</MarginNote>
+        </div>
+    );
+}
+
+/** "Start with: Definition of …": the ideal-structure line an item checks, then its element. Same in both views. */
+export function ItemTitle({ it, className }: { it: AnyRecord; className?: string }) {
+    const label = asText(it.ideal_line).trim();
+    const el = asText(it.element);
+    const same = label && el.toLowerCase().startsWith(label.toLowerCase());
+    return (
+        <span className={className}>
+            {label && !same && <span className="text-ev-text">{label}: </span>}
+            {el}
+        </span>
+    );
+}
+
+/** The ideal-structure text for an item, matched by its ideal_line label ("Start with", a dimension, "Way ahead"). */
+export function idealTextFor(it: AnyRecord, rows: { label: string; text: string }[]): string {
+    const label = asText(it.ideal_line).trim().toLowerCase();
+    if (!label) return "";
+    const hit = rows.find((r) => r.label.toLowerCase() === label) ?? rows.find((r) => r.label && (r.label.toLowerCase().includes(label) || label.includes(r.label.toLowerCase())));
+    return hit?.text ?? "";
+}
+
+/** One row's explanation, the same in both views: the ideal, what was done well or what is missing, and why it matters here. */
+export function RowInfo({ it, ideal, showComment = true }: { it: AnyRecord; ideal?: string; showComment?: boolean }) {
+    const covered = it.status === "covered";
+    return (
+        <>
+            {covered && asText(it.done_well) && <p className="text-sm text-ev-text/90">{it.done_well}</p>}
+            {ideal && (
+                <p className="text-[13px] text-ev-muted">
+                    <span className="font-semibold text-ev-text/80">Ideal: </span>
+                    {ideal}
+                </p>
+            )}
+            {/* One sentence: what is missing, with why it matters built in. */}
+            {!covered && showComment && asText(it.comment) && <p className="text-sm text-ev-text/90">{it.comment}</p>}
+        </>
+    );
+}
+
+function ReviewItem({ it, isTop, ideal }: { it: AnyRecord; isTop: boolean; ideal?: string }) {
     const st = STATUS_STYLE[String(it.status)] ?? STATUS_STYLE.weak;
     const Icon = st.icon;
     const covered = it.status === "covered";
@@ -284,19 +456,24 @@ function ReviewItem({ it, isTop }: { it: AnyRecord; isTop: boolean }) {
             <Icon className={cn("mt-0.5 h-5 w-5 shrink-0", st.color)} aria-label={st.label} />
             <div className="min-w-0 flex-1 space-y-1.5">
                 <div className="flex flex-wrap items-center gap-2">
-                    <p className={cn("font-semibold", covered ? "text-ev-muted" : "text-ev-text")}>{asText(it.element) || st.label}</p>
+                    <p className={cn("font-semibold", covered ? "text-ev-muted" : "text-ev-text")}>{asText(it.element) || asText(it.ideal_line) ? <ItemTitle it={it} /> : st.label}</p>
                     {!covered && <SeverityTag severity={asText(it.severity)} />}
                     {isTop && (
                         <span className="rounded-full bg-ev-accent/15 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-ev-accent">Top fix</span>
                     )}
                 </div>
-                {/* With the student's lines listed, the comment and fix live on those lines only. */}
-                {!covered && lines.length === 0 && asText(it.comment) && <p className="text-sm text-ev-text/90">{it.comment}</p>}
+                <RowInfo it={it} ideal={ideal} />
+                {/* With the student's lines listed, the fixes live on those lines. */}
                 {!covered && lines.length === 0 && asText(it.fix) && (
                     <p className="text-sm text-ev-text/90">
                         <span className="font-semibold text-ev-success">Fix: </span>
                         {it.fix}
                     </p>
+                )}
+                {!covered && lines.length === 0 && (
+                    <div className="text-sm">
+                        <FixOptions options={it.options} />
+                    </div>
                 )}
                 {lines.length > 0 && (
                     <div className="space-y-2 pt-1">
@@ -310,7 +487,7 @@ function ReviewItem({ it, isTop }: { it: AnyRecord; isTop: boolean }) {
     );
 }
 
-function GroupSummary({ text }: { text: string }) {
+export function GroupSummary({ text, lead }: { text: string; lead?: string }) {
     const lines = text.split("\n").map((l) => l.trim()).filter(Boolean);
     return (
         <div className="mt-1 space-y-1 text-sm text-ev-muted">
@@ -321,23 +498,50 @@ function GroupSummary({ text }: { text: string }) {
                         <span className="font-semibold text-ev-text">Evidence:</span> {m[2]}
                     </p>
                 ) : (
-                    <p key={i}>{l}</p>
+                    <p key={i}>
+                        {lead && i === 0 && <span className="font-semibold text-ev-text">{lead} </span>}
+                        {l}
+                    </p>
                 );
             })}
         </div>
     );
 }
 
-function AnswerVsIdeal({ groups, top }: { groups: AnyRecord[]; top: Set<AnyRecord> }) {
+/** The ideal structure's lines for one part (Start with / Why it matters, the dimensions, Sum up / Way ahead). Same in both views. */
+export function IdealLines({ group, structure }: { group: string; structure: AnyRecord }) {
+    const ideal = idealFor(group, structure);
+    if (ideal.length === 0) return null;
+    return (
+        <div className="mt-1.5 space-y-1 rounded-md bg-ev-success/5 px-2.5 py-2 text-sm">
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-ev-success">The ideal</p>
+            {ideal.map((l, i) => (
+                <p key={i} className="text-ev-text/90">
+                    {l.label && <span className="font-semibold text-ev-text">{l.label}: </span>}
+                    {l.text}
+                </p>
+            ))}
+        </div>
+    );
+}
+
+/** Whether this part's items carry ideal-line labels (runs from ea26e9d on). */
+export function hasLabels(g: AnyRecord): boolean {
+    return asArray<AnyRecord>(g.items).some((it) => asText(it.ideal_line));
+}
+
+function AnswerVsIdeal({ groups, top, structure }: { groups: AnyRecord[]; top: Set<AnyRecord>; structure: AnyRecord }) {
     return (
         <div className="space-y-6">
             {groups.map((g, gi) => (
                 <div key={gi}>
                     <h4 className="text-sm font-semibold italic text-ev-text">{asText(g.group) || `Part ${gi + 1}`}</h4>
-                    {asText(g.summary) && <GroupSummary text={g.summary} />}
+                    {asText(g.summary) && <GroupSummary text={g.summary} lead="In short:" />}
+                    {/* Labelled runs fold each ideal line into its row; older runs keep the ideal as one box. */}
+                    {!hasLabels(g) && <IdealLines group={asText(g.group)} structure={structure} />}
                     <div className="mt-1 divide-y divide-ev-border">
                         {asArray<AnyRecord>(g.items).map((it, i) => (
-                            <ReviewItem key={i} it={it} isTop={top.has(it)} />
+                            <ReviewItem key={i} it={it} isTop={top.has(it)} ideal={idealTextFor(it, idealFor(asText(g.group), structure))} />
                         ))}
                     </div>
                 </div>
@@ -352,7 +556,7 @@ const DREW_STYLE: Record<string, string> = {
     "not relevant": "bg-ev-danger/10 text-ev-danger",
 };
 
-function YouDrew({ d }: { d: AnyRecord }) {
+export function YouDrew({ d }: { d: AnyRecord }) {
     const verdict = asText(d.verdict);
     return (
         <div className="space-y-1.5 rounded-lg border border-ev-border p-3">
@@ -443,8 +647,9 @@ function LevelChip({ level }: { level: string }) {
 }
 
 /** Current affairs: relevance, facts used (checked), what to add with where and how to link, and optional extras. */
-function CurrentAffairs({ ca }: { ca: AnyRecord }) {
-    const [showMore, setShowMore] = useState(false);
+/** In Page view the "Add this" items are already on the pages, so this section keeps the rest (what you used, extras) and points there. */
+function CurrentAffairs({ ca, addOnPages = false }: { ca: AnyRecord; addOnPages?: boolean }) {
+    const [showMore, setShowMore] = useState(true);
     const relevance = asText(ca.relevance) || asText(ca.relevance_expected);
     const used = asArray<AnyRecord | string>(ca.you_used);
     const add = asArray<AnyRecord>(ca.add);
@@ -496,12 +701,13 @@ function CurrentAffairs({ ca }: { ca: AnyRecord }) {
                         </div>
                     )}
 
-                    {add.length > 0 && (
+                    {add.length > 0 && !addOnPages && (
                         <div>
                             <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-ev-accent">Add to your answer</p>
                             <ul className="space-y-3">
                                 {add.map((a, i) => (
                                     <li key={i} className="rounded-lg border border-ev-border p-3">
+                                        <AddHereStrip where={a.where} />
                                         <div className="flex flex-wrap items-start gap-2">
                                             <LevelChip level={asText(a.level)} />
                                             <p className="font-medium text-ev-text">
@@ -609,12 +815,15 @@ function VerdictCard({ verdict, strengths }: { verdict: AnyRecord; strengths: st
     const workOn = asArray<string>(verdict.work_on);
     const boosters = asArray<AnyRecord>(verdict.mark_boosters);
     return (
-        <div className="rounded-2xl border border-ev-border bg-ev-surface p-4 shadow-sm sm:p-6">
-            <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-ev-muted">
-                <MessageSquareQuote className="h-4 w-4 text-ev-accent" /> Examiner&apos;s verdict
-            </p>
+        <Fold
+            label={
+                <>
+                    <MessageSquareQuote className="h-4 w-4 text-ev-accent" /> Examiner&apos;s verdict
+                </>
+            }
+        >
             {/* Top line and score side by side */}
-            <div className="mt-3 flex items-start gap-4">
+            <div className="flex items-start gap-4">
                 <div className="min-w-0 flex-1">
                     <p className="text-base font-bold leading-snug text-ev-text sm:text-lg">{verdict.top_line}</p>
                     {asText(score.why) && <p className="mt-1 text-sm text-ev-muted">{score.why}</p>}
@@ -653,30 +862,32 @@ function VerdictCard({ verdict, strengths }: { verdict: AnyRecord; strengths: st
                 {boosters.length > 0 && (
                     <div>
                         <VerdictLabel icon={Sparkles} tone="text-ev-accent">Mark boosters</VerdictLabel>
-                        <ul className="space-y-3">
-                            {boosters.map((b, i) => (
-                                <li key={i} className="rounded-lg bg-ev-subtle p-3 text-sm leading-relaxed">
-                                    <p className="font-semibold text-ev-text">{asText(b.add)}</p>
-                                    {asText(b.where) && (
-                                        <p className="mt-1 text-ev-text/90">
-                                            <span className="font-semibold text-ev-muted">Where: </span>
-                                            {b.where}
-                                        </p>
-                                    )}
-                                    {asText(b.why_it_helps) && (
-                                        <p className="mt-0.5 text-ev-text/90">
-                                            <span className="font-semibold text-ev-muted">Why it helps: </span>
-                                            {b.why_it_helps}
-                                        </p>
-                                    )}
-                                </li>
-                            ))}
-                        </ul>
+                        <div role="list" className="space-y-2 text-sm">
+                            {boosters.map((b, i) => {
+                                const where = asText(b.where);
+                                const why = asText(b.why_it_helps);
+                                return (
+                                    <div role="listitem" key={i} className="flex gap-2.5">
+                                        <span className="mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full bg-ev-accent" />
+                                        <span className="text-ev-text/90">
+                                            <span className="font-semibold text-ev-text">{asText(b.add)}</span>
+                                            {(where || why) && (
+                                                <span className="mt-0.5 block text-ev-muted">
+                                                    {where && <span className="font-medium text-ev-text/80">{where}</span>}
+                                                    {where && why && " · "}
+                                                    {why}
+                                                </span>
+                                            )}
+                                        </span>
+                                    </div>
+                                );
+                            })}
+                        </div>
                         <p className="mt-2 text-xs text-ev-muted">Recent developments are in the Current affairs section below.</p>
                     </div>
                 )}
             </div>
-        </div>
+        </Fold>
     );
 }
 
@@ -686,50 +897,69 @@ function prettyLabel(value: unknown): string {
     return t ? t.charAt(0).toUpperCase() + t.slice(1).toLowerCase() : t;
 }
 
+function TopFixQuote({ line }: { line: AnyRecord }) {
+    const photo = usePhotoBox(line.you_wrote);
+    const note = asText(line.margin_note);
+    if (photo) {
+        return (
+            <div className="my-1.5 space-y-1.5">
+                <PhotoStrip url={photo.url} box={photo.box} alt={`You wrote: ${asText(line.you_wrote)}`} />
+                {note && <MarginNote className="block">{note}</MarginNote>}
+            </div>
+        );
+    }
+    return asText(line.you_wrote) ? <p className="italic text-ev-muted">“{line.you_wrote}”</p> : null;
+}
+
 /** Quick view: the top fixes from the review, with one button to open everything. */
 function TopFixesCard({ items, onShowAll }: { items: AnyRecord[]; onShowAll: () => void }) {
-    return (
-        <div className="rounded-2xl border border-ev-border bg-ev-surface p-4 shadow-sm sm:p-6">
-            {items.length > 0 && (
-                <>
-                    <VerdictLabel icon={Target} tone="text-ev-danger">Top fixes from the full review</VerdictLabel>
-                    <ul className="space-y-3">
-                        {items.map((it, i) => {
-                            const line = asArray<AnyRecord>(it.your_lines)[0];
-                            const fix = asText(it.fix) || asText(line?.fix);
-                            return (
-                                <li key={i} className="rounded-lg bg-ev-subtle p-3 text-sm leading-relaxed">
-                                    <div className="mb-1 flex flex-wrap items-center gap-2">
-                                        <SeverityTag severity={asText(it.severity)} />
-                                        <span className="font-semibold text-ev-text">{asText(it.element)}</span>
-                                    </div>
-                                    {line && asText(line.you_wrote) && <p className="italic text-ev-muted">“{line.you_wrote}”</p>}
-                                    {fix && (
-                                        <p className="mt-1 text-ev-text/90">
-                                            <span className="font-semibold text-ev-success">Fix: </span>
-                                            {fix}
-                                        </p>
-                                    )}
-                                </li>
-                            );
-                        })}
-                    </ul>
-                </>
-            )}
+    const button = (
+        <>
             <button
                 type="button"
                 onClick={onShowAll}
-                className={cn(
-                    "w-full rounded-xl bg-ev-accent px-4 py-3 text-sm font-semibold text-white transition-colors hover:bg-ev-accent-hover",
-                    items.length > 0 && "mt-4",
-                )}
+                className="w-full rounded-xl bg-ev-accent px-4 py-3 text-sm font-semibold text-white transition-colors hover:bg-ev-accent-hover"
             >
                 See the full review
             </button>
             <p className="mt-2 text-center text-xs text-ev-muted">
                 Part-by-part review, fact check, diagrams, presentation, directive, current affairs and the ideal structure
             </p>
-        </div>
+        </>
+    );
+    if (items.length === 0) return <div className="rounded-2xl border border-ev-border bg-ev-surface p-4 shadow-sm sm:p-6">{button}</div>;
+    return (
+        <Fold
+            labelClassName="text-ev-danger"
+            label={
+                <>
+                    <Target className="h-4 w-4" /> Top fixes from the full review
+                </>
+            }
+            footer={button}
+        >
+            <ul className="space-y-3">
+                {items.map((it, i) => {
+                    const line = asArray<AnyRecord>(it.your_lines)[0];
+                    const fix = asText(it.fix) || asText(line?.fix);
+                    return (
+                        <li key={i} className="rounded-lg bg-ev-subtle p-3 text-sm leading-relaxed">
+                            <div className="mb-1 flex flex-wrap items-center gap-2">
+                                <SeverityTag severity={asText(it.severity)} />
+                                <span className="font-semibold text-ev-text">{asText(it.element)}</span>
+                            </div>
+                            {line && <TopFixQuote line={line} />}
+                            {fix && (
+                                <p className="mt-1 text-ev-text/90">
+                                    <span className="font-semibold text-ev-success">Fix: </span>
+                                    {fix}
+                                </p>
+                            )}
+                        </li>
+                    );
+                })}
+            </ul>
+        </Fold>
     );
 }
 
@@ -771,6 +1001,11 @@ export function EvaluationReport({ result }: { result: AnyRecord }) {
     const missingCount = reviewItems.filter((it) => it.status === "missing").length;
     const weakCount = reviewItems.filter((it) => it.status === "weak").length;
     // Quick view: verdict, habit and top fixes first; the full review one tap away. Nothing is removed.
+    // Checked copy: the whole answer with red boxes and every note, when the photos have boxes.
+    const photo = usePhotoPages();
+    const canCheck = merged && photo.boxes.size > 0 && photo.pages.some((p) => p.url && p.contentType.startsWith("image/"));
+    const [view, setView] = useState<"dashboard" | "page">("dashboard");
+    const pageView = canCheck && view === "page";
     const [fullReview, setFullReview] = useState(false);
     const showFull = !merged || fullReview;
     const top = merged ? topFixes(review) : new Set<AnyRecord>();
@@ -785,8 +1020,16 @@ export function EvaluationReport({ result }: { result: AnyRecord }) {
             className="space-y-4"
         >
             {/* Summary */}
-            <motion.div variants={item} className="overflow-hidden rounded-2xl border border-ev-border bg-ev-surface shadow-sm">
-                <div className="bg-gradient-to-br from-ev-accent/10 via-transparent to-transparent p-4 sm:p-6">
+            <motion.div variants={item}>
+            <Fold
+                label={
+                    <>
+                        <ListChecks className="h-4 w-4 text-ev-accent" /> Question and summary
+                    </>
+                }
+            >
+            <div className="-mx-4 -mb-4 overflow-hidden sm:-mx-6 sm:-mb-6">
+                <div className="bg-gradient-to-br from-ev-accent/10 via-transparent to-transparent px-4 pb-4 sm:px-6 sm:pb-6">
                     <motion.div
                         className="mb-3 flex flex-wrap gap-2"
                         variants={{ hidden: {}, show: { transition: { staggerChildren: 0.06, delayChildren: 0.15 } } }}
@@ -822,18 +1065,25 @@ export function EvaluationReport({ result }: { result: AnyRecord }) {
                         </>
                     )}
                 </div>
+            </div>
+            </Fold>
             </motion.div>
 
             {/* Verdict: one card for new evaluations, the older cards otherwise */}
             {verdict ? (
                 <motion.div variants={item} className="space-y-4">
                     {asText(fb.strategy_tip) && (
-                        <div className="rounded-2xl border border-ev-accent/25 bg-ev-accent/10 px-4 py-3.5 sm:px-5">
-                            <p className="mb-1 flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-ev-accent">
-                                <Lightbulb className="h-4 w-4" /> Habit for your next answer
-                            </p>
+                        <Fold
+                            className="border-ev-accent/25 bg-ev-accent/10"
+                            labelClassName="text-ev-accent"
+                            label={
+                                <>
+                                    <Lightbulb className="h-4 w-4" /> Habit for your next answer
+                                </>
+                            }
+                        >
                             <p className="text-sm leading-relaxed text-ev-text">{fb.strategy_tip}</p>
-                        </div>
+                        </Fold>
                     )}
                     <VerdictCard verdict={verdict} strengths={strengths} />
                     {merged && !fullReview && <TopFixesCard items={[...top]} onShowAll={() => setFullReview(true)} />}
@@ -949,21 +1199,35 @@ export function EvaluationReport({ result }: { result: AnyRecord }) {
             {/* Merged review */}
             {merged && (
                 <Section icon={ListChecks} title="Your answer vs the ideal" tone="danger" subtitle="Part by part: what you covered, what was weak or missing, and the fix" count={reviewItems.length}>
-                    <AnswerVsIdeal groups={review} top={top} />
+                    {canCheck && (
+                        <div className="mb-4 flex rounded-xl bg-ev-subtle p-1" role="tablist" aria-label="How to show the review">
+                            {(["dashboard", "page"] as const).map((v) => (
+                                <button
+                                    key={v}
+                                    type="button"
+                                    role="tab"
+                                    aria-selected={view === v}
+                                    onClick={() => setView(v)}
+                                    className={cn(
+                                        "flex-1 rounded-lg py-2 text-sm font-semibold transition-colors",
+                                        view === v ? "bg-ev-surface text-ev-text shadow-sm" : "text-ev-muted",
+                                    )}
+                                >
+                                    {v === "dashboard" ? "Dashboard view" : "Page view"}
+                                </button>
+                            ))}
+                        </div>
+                    )}
+                    {pageView ? <CheckedCopy fb={fb} top={top} /> : <AnswerVsIdeal groups={review} top={top} structure={structure} />}
                 </Section>
             )}
 
-            {merged && factErrors.length > 0 && (
+            {merged && !pageView && factErrors.length > 0 && (
                 <Section icon={CircleX} title="Fact check" tone="danger" subtitle="Facts to correct" count={factErrors.length}>
                     <div className="divide-y divide-ev-border">
                         {factErrors.map((f, i) => (
                             <div key={i} className="space-y-1.5 py-3 text-sm">
-                                {asText(f.you_wrote) && (
-                                    <p className="text-ev-muted">
-                                        <span className="font-medium">You wrote: </span>
-                                        <span className="italic">“{f.you_wrote}”</span>
-                                    </p>
-                                )}
+                                <FactQuote f={f} />
                                 {asText(f.correct) && (
                                     <p className="text-ev-text/90">
                                         <span className="font-semibold text-ev-success">Correct: </span>
@@ -977,21 +1241,18 @@ export function EvaluationReport({ result }: { result: AnyRecord }) {
                 </Section>
             )}
 
-            {merged && fb.visual_feedback && (
+            {merged && !pageView && fb.visual_feedback && (
                 <Section icon={ImageIcon} title="Maps and diagrams" tone="info" subtitle="Would a visual earn marks here?">
                     <VisualFeedback value={fb.visual_feedback} />
                 </Section>
             )}
 
-            {merged && presentation.length > 0 && (
+            {merged && !pageView && presentation.length > 0 && (
                 <Section icon={PenLine} title="Presentation" tone="info" subtitle="Tone, wording and layout" count={presentation.length} defaultOpen={false}>
                     <div className="divide-y divide-ev-border">
                         {presentation.map((pItem, i) => (
                             <div key={i} className="space-y-1.5 py-3 text-sm">
-                                <div className="flex flex-wrap items-center gap-2">
-                                    <SeverityTag severity={asText(pItem.severity)} />
-                                    {asText(pItem.you_wrote) && <span className="italic text-ev-muted">“{pItem.you_wrote}”</span>}
-                                </div>
+                                <PresentationQuote p={pItem} />
                                 {asText(pItem.comment) && <p className="text-ev-text/90">{pItem.comment}</p>}
                                 {asText(pItem.fix) && (
                                     <p className="text-ev-text/90">
@@ -1129,7 +1390,7 @@ export function EvaluationReport({ result }: { result: AnyRecord }) {
             {/* Current affairs */}
             {ca && (
                 <Section icon={Newspaper} title="Current affairs" tone="plum" subtitle="How well recent developments were used" defaultOpen={false}>
-                    <CurrentAffairs ca={ca} />
+                    <CurrentAffairs ca={ca} addOnPages={pageView} />
                 </Section>
             )}
             </>

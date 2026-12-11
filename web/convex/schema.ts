@@ -105,6 +105,10 @@ export default defineSchema({
     judgeStartedAt: v.optional(v.number()),
     // Current-affairs research done before grading (see convex/research.ts).
     research: v.optional(v.any()),
+    /** Where each flagged quote sits on the photo (convex/locateLines.ts). Box is [ymin, xmin, ymax, xmax], 0-1000. */
+    lineBoxStatus: v.optional(v.union(v.literal("pending"), v.literal("completed"), v.literal("skipped"), v.literal("failed"))),
+    lineBoxes: v.optional(v.array(v.object({ quote: v.string(), page: v.number(), box: v.array(v.number()) }))),
+    lineBoxNote: v.optional(v.string()),
     createdAt: v.number(),
     /** Set when an existing evaluation is queued again (e.g. new marks in a batch). */
     queuedAt: v.optional(v.number()),

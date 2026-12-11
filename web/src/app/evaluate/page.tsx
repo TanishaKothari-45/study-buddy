@@ -12,6 +12,7 @@ import { AnswerDropzone } from "@/components/evaluate/AnswerDropzone";
 import { BatchView } from "@/components/evaluate/BatchView";
 import { EvaluationProgress, type EvaluationStage } from "@/components/evaluate/EvaluationProgress";
 import { EvaluationReport } from "@/components/evaluate/EvaluationReport";
+import { PhotoStripProvider } from "@/components/evaluate/PhotoStrip";
 import { JudgeReview } from "@/components/evaluate/JudgeReview";
 import { ResearchPanel } from "@/components/evaluate/ResearchPanel";
 import { ReportReadyNotice } from "@/components/evaluate/ReportReadyNotice";
@@ -431,7 +432,9 @@ function EvaluatePageInner() {
                             />
                         ) : evaluation?.status === "completed" && evaluation.result ? (
                             <motion.div key={`report-${evaluation._id}`} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-                                <EvaluationReport result={evaluation.result} />
+                                <PhotoStripProvider files={evaluation.files} lineBoxes={evaluation.lineBoxes}>
+                                    <EvaluationReport result={evaluation.result} />
+                                </PhotoStripProvider>
                                 <ResearchPanel research={evaluation.research} />
                                 {/* Admin-only: Claude's check of the report, below it so the student's report comes first */}
                                 <div className="mt-4">

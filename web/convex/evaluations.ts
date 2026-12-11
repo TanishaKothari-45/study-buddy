@@ -115,6 +115,8 @@ export const get = query({
       providedQuestion: evaluation.providedQuestion ?? null,
       gsPaper: evaluation.gsPaper ?? null,
       result: evaluation.result ?? null,
+      lineBoxes: evaluation.lineBoxes ?? null,
+      lineBoxStatus: evaluation.lineBoxStatus ?? null,
       error: evaluation.error ?? null,
       createdAt: evaluation.createdAt,
       startedAt: evaluation.startedAt ?? null,
@@ -124,7 +126,8 @@ export const get = query({
       judgeModel: admin ? (evaluation.judgeModel ?? null) : null,
       judge: admin ? (evaluation.judge ?? null) : null,
       judgeError: admin ? (evaluation.judgeError ?? null) : null,
-      research: evaluation.research ?? null,
+      // What the research step found and searched: an internal view, admins only.
+      research: admin ? (evaluation.research ?? null) : null,
       batchId: evaluation.batchId ?? null,
       questionNumber: evaluation.questionNumber ?? null,
       files,
@@ -214,6 +217,23 @@ export const complete = internalMutation({
     });
     // Claude reviews Gemini's evaluation in the background.
     await ctx.scheduler.runAfter(0, internal.judge.run, { evaluationId });
+    // Find where each flagged line sits on the photo, for the photo strips in the report.
+    await ctx.db.patch(evaluationId, { lineBoxStatus: "pending", lineBoxes: undefined, lineBoxNote: undefined });
+    await ctx.scheduler.runAfter(0, internal.locateLines.run, { evaluationId });
+  },
+});
+
+export const setLineBoxes = internalMutation({
+  args: {
+    evaluationId: v.id("evaluations"),
+    lineBoxStatus: v.union(v.literal("completed"), v.literal("skipped"), v.literal("failed")),
+    lineBoxes: v.optional(v.array(v.object({ quote: v.string(), page: v.number(), box: v.array(v.number()) }))),
+    lineBoxNote: v.optional(v.string()),
+  },
+  handler: async (ctx, { evaluationId, lineBoxStatus, lineBoxes, lineBoxNote }) => {
+    const evaluation = await ctx.db.get(evaluationId);
+    if (evaluation === null || evaluation.status !== "completed") return;
+    await ctx.db.patch(evaluationId, { lineBoxStatus, lineBoxes, lineBoxNote });
   },
 });
 
