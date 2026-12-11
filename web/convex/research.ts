@@ -24,6 +24,7 @@ import {
   sourcesFor,
   taxonomyForPrompt,
 } from "./evaluation/currentAffairsTaxonomy";
+import { type Observation, WEB_SEARCH_FEE_USD, claudeUsage, promptVersion } from "./tracing";
 
 export type GsPaper = Paper["id"];
 
@@ -240,13 +241,50 @@ export function todayInIndia(): string {
   return new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 }
 
-export async function runResearch(opts: {
+type ResearchOpts = {
   question: string;
   marks?: number | null;
   answerPoints: string[];
   gsPaper?: GsPaper | null;
   apiKey: string;
-}): Promise<Research> {
+  /** Langfuse parent span (see tracing.ts). */
+  trace?: Observation;
+};
+
+/** Version of the research prompts (date and paper fixed), for Langfuse. */
+export const RESEARCH_PROMPT_VERSION = promptVersion(planSystemPrompt("YYYY-MM-DD", null), searchSystemPrompt("YYYY-MM-DD", 9, 4, MAX_QUERIES));
+
+export async function runResearch(opts: ResearchOpts): Promise<Research> {
+  const span = opts.trace?.child("current-affairs research", {
+    type: "chain",
+    input: { question: opts.question, marks: opts.marks ?? null, answer_points: opts.answerPoints },
+    metadata: { prompt_version: RESEARCH_PROMPT_VERSION, gs_paper: opts.gsPaper ?? undefined },
+  });
+  try {
+    const r = await runResearchSteps(opts, span);
+    span?.end({
+      output: { plan: r.plan, findings: r.findings, note: r.note },
+      metadata: {
+        status: r.status,
+        subtopic: r.plan?.subtopic_id,
+        is_static: r.plan?.is_static,
+        queries_planned: r.plan?.angles.reduce((n, a) => n + a.queries.length, 0),
+        searches: r.usage?.searches,
+        search_fee_usd: (r.usage?.searches ?? 0) * WEB_SEARCH_FEE_USD,
+        findings: r.findings?.length ?? 0,
+        findings_must_use: r.findings?.filter((f) => f.priority === "must-use").length,
+        findings_unverified_link: r.findings?.filter((f) => !f.verified_link).length,
+        sources_allowed: r.sources_allowed?.length,
+      },
+    });
+    return r;
+  } catch (err) {
+    span?.end({ error: err });
+    throw err;
+  }
+}
+
+async function runResearchSteps(opts: ResearchOpts, span: Observation | undefined): Promise<Research> {
   const maxFindings = 9;
   const maxMustUse = opts.marks === 10 ? 3 : 4;
   const answerBlock = opts.answerPoints.length
@@ -266,32 +304,54 @@ export async function runResearch(opts: {
   let outputTokens = 0;
 
   // 1. Plan.
-  const planMsg = await client.beta.messages
-    .stream({
-      model,
-      max_tokens: 8000,
-      betas: [FALLBACK_BETA],
-      fallbacks: "default",
-      output_config: {
-        effort: "medium",
-        format: { type: "json_schema", schema: PLAN_SCHEMA as unknown as Record<string, unknown> },
-      },
-      system: planSystemPrompt(today, opts.gsPaper),
-      messages: [
-        {
-          role: "user",
-          content: `Question${opts.marks ? ` (${opts.marks} marks)` : ""}:\n${opts.question}${answerBlock}`,
+  const planSystem = planSystemPrompt(today, opts.gsPaper);
+  const planUser = `Question${opts.marks ? ` (${opts.marks} marks)` : ""}:\n${opts.question}${answerBlock}`;
+  const planGen = span?.child("research plan", {
+    type: "generation",
+    model,
+    input: [{ role: "user", content: planUser }],
+    modelParameters: { effort: "medium", max_tokens: 8000, output: "json_schema", fallbacks: "default" },
+    metadata: { prompt_version: RESEARCH_PROMPT_VERSION },
+  });
+  let planMsg;
+  try {
+    planMsg = await client.beta.messages
+      .stream({
+        model,
+        max_tokens: 8000,
+        betas: [FALLBACK_BETA],
+        fallbacks: "default",
+        output_config: {
+          effort: "medium",
+          format: { type: "json_schema", schema: PLAN_SCHEMA as unknown as Record<string, unknown> },
         },
-      ],
-    })
-    .finalMessage();
+        system: planSystem,
+        messages: [
+          {
+            role: "user",
+            content: planUser,
+          },
+        ],
+      })
+      .finalMessage();
+  } catch (err) {
+    planGen?.end({ error: err });
+    throw err;
+  }
   inputTokens += planMsg.usage.input_tokens;
   outputTokens += planMsg.usage.output_tokens;
-  if (planMsg.stop_reason === "refusal") throw new Error("The research planner declined this question.");
   const planText = planMsg.content
     .filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === "text")
     .map((b) => b.text)
     .join("");
+  planGen?.end({
+    output: planText,
+    model: planMsg.model,
+    usage: claudeUsage(planMsg.usage),
+    metadata: { stop_reason: planMsg.stop_reason },
+    ...(planMsg.stop_reason === "refusal" ? { error: "refusal" } : {}),
+  });
+  if (planMsg.stop_reason === "refusal") throw new Error("The research planner declined this question.");
   const plan = JSON.parse(planText) as ResearchPlan;
   // Keep at most MAX_QUERIES queries, spent in job order (fact-checks first).
   plan.angles.sort((a, b) => (JOB_ORDER[a.job ?? "extra"] ?? 2) - (JOB_ORDER[b.job ?? "extra"] ?? 2));
@@ -364,6 +424,13 @@ ${planForSearch}`,
   let containerId: string | undefined;
 
   for (let i = 0; i <= MAX_PAUSE_RESUMES + 2; i++) {
+    const searchGen = span?.child(i === 0 ? "research web search" : `research web search (resume ${i})`, {
+      type: "generation",
+      model: searchModel,
+      input: messages[messages.length - 1]?.role === "user" ? messages[messages.length - 1].content : `[resumed turn ${i}]`,
+      modelParameters: { effort: searchEffort, max_tokens: 32000, max_uses: Math.max(1, maxSearches - searches), fallbacks: "default" },
+      metadata: { prompt_version: RESEARCH_PROMPT_VERSION, allowed_domains: allowed.length, resume: i },
+    });
     let msg;
     try {
       msg = await client.beta.messages
@@ -391,6 +458,7 @@ ${planForSearch}`,
       })
       .finalMessage();
     } catch (err) {
+      searchGen?.end({ error: err });
       // Some sites block Anthropic's crawler and the API rejects them in
       // allowed_domains. Drop them and try again.
       const text = err instanceof Error ? err.message : String(err);
@@ -407,6 +475,22 @@ ${planForSearch}`,
     outputTokens += msg.usage.output_tokens;
     searches += msg.usage.server_tool_use?.web_search_requests ?? 0;
     if (msg.container?.id) containerId = msg.container.id;
+    const callQueries = msg.content
+      .filter((b) => b.type === "server_tool_use" && b.name === "web_search")
+      .map((b) => (b as { input?: { query?: string } }).input?.query)
+      .filter((q): q is string => !!q);
+    searchGen?.end({
+      output: msg.content.filter((b) => b.type === "text").map((b) => (b as Anthropic.Beta.BetaTextBlock).text).join(""),
+      model: msg.model,
+      usage: claudeUsage(msg.usage),
+      metadata: {
+        stop_reason: msg.stop_reason,
+        searches: msg.usage.server_tool_use?.web_search_requests ?? 0,
+        search_fee_usd: (msg.usage.server_tool_use?.web_search_requests ?? 0) * WEB_SEARCH_FEE_USD,
+        queries: callQueries,
+      },
+      ...(msg.stop_reason === "refusal" ? { error: "refusal" } : {}),
+    });
 
     for (const block of msg.content) {
       if (block.type === "server_tool_use" && block.name === "web_search") {

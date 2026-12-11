@@ -14,6 +14,7 @@
  */
 import Anthropic from "@anthropic-ai/sdk";
 import type { Research } from "./research";
+import { type Observation, claudeUsage, promptVersion } from "./tracing";
 
 const DEFAULT_FACTCHECK_MODEL = "claude-opus-5-5";
 const FALLBACK_BETA = "server-side-fallback-2026-07-01";
@@ -128,7 +129,10 @@ export async function factCheckFeedback<T>(opts: {
   answerPoints: string[];
   research: Research | undefined;
   apiKey: string;
+  /** Langfuse parent span (see tracing.ts). */
+  trace?: Observation;
 }): Promise<{ feedback: T; corrections: FactCorrection[]; error?: string }> {
+  let gen: Observation | undefined;
   try {
     const client = new Anthropic({ apiKey: opts.apiKey });
     const model = process.env.FACTCHECK_MODEL || DEFAULT_FACTCHECK_MODEL;
@@ -143,6 +147,13 @@ ${findingsText(opts.research)}
 
 FEEDBACK TO CHECK (JSON):
 ${JSON.stringify(opts.feedback, null, 1)}`;
+    gen = opts.trace?.child("fact check (Claude)", {
+      type: "generation",
+      model,
+      input: [{ role: "user", content: userText }],
+      modelParameters: { effort: "medium", max_tokens: 12000, output: "json_schema", fallbacks: "default" },
+      metadata: { prompt_version: FACTCHECK_PROMPT_VERSION },
+    });
 
     const message = await client.beta.messages
       .stream({
@@ -158,6 +169,17 @@ ${JSON.stringify(opts.feedback, null, 1)}`;
         messages: [{ role: "user", content: userText }],
       })
       .finalMessage();
+    const text0 = message.content
+      .filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === "text")
+      .map((b) => b.text)
+      .join("");
+    gen?.end({
+      output: text0,
+      model: message.model,
+      usage: claudeUsage(message.usage),
+      metadata: { stop_reason: message.stop_reason },
+      ...(message.stop_reason === "refusal" || message.stop_reason === "max_tokens" ? { error: `stopped: ${message.stop_reason}` } : {}),
+    });
     if (message.stop_reason === "refusal" || message.stop_reason === "max_tokens") {
       return { feedback: opts.feedback, corrections: [], error: `Fact check stopped: ${message.stop_reason}` };
     }
@@ -178,9 +200,13 @@ ${JSON.stringify(opts.feedback, null, 1)}`;
         applied.push({ ...c, applied: r.count });
       }
     }
+    gen?.setMetadata({ corrections_proposed: parsed.corrections?.length ?? 0, corrections_applied: applied.length });
     return { feedback: feedback as T, corrections: applied };
   } catch (err) {
+    gen?.end({ error: err });
     console.warn("Fact check failed; keeping the feedback unchanged", err);
     return { feedback: opts.feedback, corrections: [], error: err instanceof Error ? err.message : String(err) };
   }
 }
+
+const FACTCHECK_PROMPT_VERSION = promptVersion(SYSTEM_PROMPT);
