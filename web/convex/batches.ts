@@ -4,6 +4,7 @@ import { internal } from "./_generated/api";
 import { getAuthUserId } from "@convex-dev/auth/server";
 import type { Id } from "./_generated/dataModel";
 import { gsPaper, marksValue } from "./schema";
+import { isAdmin } from "./admin";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 
 const MAX_IMAGES = 40;
@@ -71,6 +72,7 @@ export const get = query({
     if (userId === null) return null;
     const batch = await ctx.db.get(batchId);
     if (batch === null || batch.userId !== userId) return null;
+    const admin = await isAdmin(ctx, userId);
     const answers = await Promise.all(
       (batch.answers ?? []).map(async (a) => {
         const e = a.evaluationId ? await ctx.db.get(a.evaluationId) : null;
@@ -82,7 +84,7 @@ export const get = query({
           evaluationId: a.evaluationId ?? null,
           status: e?.status ?? "queued",
           stage: e?.stage ?? null,
-          judgeTrust: (e?.judge as { trust_score?: number } | undefined)?.trust_score ?? null,
+          judgeTrust: !admin ? null : (e?.judge as { trust_score?: number } | undefined)?.trust_score ?? null,
         };
       }),
     );
@@ -149,6 +151,7 @@ export const setAnswerMarks = mutation({
       marks,
       status: "queued",
       stage: "uploading",
+      queuedAt: Date.now(),
       result: undefined,
       error: undefined,
       evaluatorModel: undefined,
@@ -157,6 +160,7 @@ export const setAnswerMarks = mutation({
       judge: undefined,
       judgeError: undefined,
       judgeUsage: undefined,
+      judgeStartedAt: undefined,
       research: undefined,
       startedAt: undefined,
       completedAt: undefined,

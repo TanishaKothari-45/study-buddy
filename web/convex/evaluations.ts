@@ -5,6 +5,7 @@ import { getAuthUserId } from "@convex-dev/auth/server";
 import { evaluationStage, gsPaper, marksValue } from "./schema";
 import type { Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
+import { isAdmin } from "./admin";
 
 const MAX_FILES = 10;
 const MAX_FILE_BYTES = 10 * 1024 * 1024; // 10 MB, same limit the upload box shows
@@ -105,6 +106,8 @@ export const get = query({
         url: await ctx.storage.getUrl(f.storageId),
       })),
     );
+    // Claude's review is an internal quality check: only admins get it.
+    const admin = await isAdmin(ctx, userId);
     return {
       _id: evaluation._id,
       status: evaluation.status,
@@ -116,10 +119,10 @@ export const get = query({
       startedAt: evaluation.startedAt ?? null,
       completedAt: evaluation.completedAt ?? null,
       evaluatorModel: evaluation.evaluatorModel ?? null,
-      judgeStatus: evaluation.judgeStatus ?? null,
-      judgeModel: evaluation.judgeModel ?? null,
-      judge: evaluation.judge ?? null,
-      judgeError: evaluation.judgeError ?? null,
+      judgeStatus: admin ? (evaluation.judgeStatus ?? null) : null,
+      judgeModel: admin ? (evaluation.judgeModel ?? null) : null,
+      judge: admin ? (evaluation.judge ?? null) : null,
+      judgeError: admin ? (evaluation.judgeError ?? null) : null,
       research: evaluation.research ?? null,
       batchId: evaluation.batchId ?? null,
       questionNumber: evaluation.questionNumber ?? null,
@@ -205,6 +208,7 @@ export const complete = internalMutation({
       evaluatorModel,
       research,
       judgeStatus: "pending",
+      judgeStartedAt: Date.now(),
       completedAt: Date.now(),
     });
     // Claude reviews Gemini's evaluation in the background.
@@ -243,8 +247,9 @@ export const rerunJudge = mutation({
     const userId = await requireUser(ctx);
     const evaluation = await ctx.db.get(evaluationId);
     if (evaluation === null || evaluation.userId !== userId || evaluation.status !== "completed") return;
+    if (!(await isAdmin(ctx, userId))) throw new ConvexError("Only admins can run Claude's review.");
     if (evaluation.judgeStatus === "running" || evaluation.judgeStatus === "pending") return;
-    await ctx.db.patch(evaluationId, { judgeStatus: "pending", judgeError: undefined });
+    await ctx.db.patch(evaluationId, { judgeStatus: "pending", judgeError: undefined, judgeStartedAt: Date.now() });
     await ctx.scheduler.runAfter(0, internal.judge.run, { evaluationId });
   },
 });

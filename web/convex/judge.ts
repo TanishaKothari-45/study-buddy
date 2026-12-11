@@ -119,9 +119,9 @@ export const run = internalAction({
     } catch (err) {
       console.error(`Judge for ${evaluationId} failed`, err);
       let message = err instanceof Error ? err.message : String(err);
+      // Never echo any part of the key back: the error is saved on the row.
       if (err instanceof Anthropic.AuthenticationError) {
-        const hint = apiKey.startsWith("sk-ant-api") ? "" : " It should start with sk-ant-api.";
-        message = `Anthropic rejected the API key (key ending …${apiKey.slice(-4)}).${hint} Anthropic said: ${message}`;
+        message = "Anthropic rejected the API key. Check ANTHROPIC_API_KEY on the Convex deployment (it should start with sk-ant-api).";
       }
       else if (err instanceof Anthropic.RateLimitError) message = "Anthropic's rate limit was hit. Try the review again in a minute.";
       await ctx.runMutation(internal.evaluations.setJudge, {
