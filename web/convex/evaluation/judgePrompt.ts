@@ -1,3 +1,4 @@
+import { DIRECTIVE_DECODER } from "./promptAssets";
 /**
  * Claude reviews Gemini's evaluation of a handwritten UPSC Mains answer.
  *
@@ -17,7 +18,7 @@ Assess these dimensions, each scored 1 (poor) to 5 (excellent):
 - reading_accuracy: Did the examiner read the answer correctly? Margin-comment anchor_text should quote phrases that really appear on the page. Flag invented quotes, misread words that change meaning, and content the examiner says is missing but that the student did write.
 - factual_accuracy: Are the facts, data, schemes, judgments and reports the examiner cites correct and current? Flag anything wrong or likely hallucinated.
 - calibration: Is the severity fair for a UPSC examiner? Flag praise for weak content, criticism of strong content, and gaps that would not actually cost marks.
-- question_fit: Does the blueprint reflect what this question and its directive word actually demand, for its marks and word limit?
+- question_fit: Does the blueprint reflect what this question and its directive word actually demand, for its marks and word limit? Does the directive-alignment section read each directive word correctly (using the directive definitions below) and judge the answer against it fairly and in plain words?
 - actionability: Can the student act on each remedy and suggested fix? Generic advice ("add more examples") scores low; specific advice ("cite the 2024 NITI Aayog water index in the second body paragraph") scores high.
 - completeness: Did the examiner miss important strengths or weaknesses that a strict UPSC examiner would note?
 
@@ -27,7 +28,10 @@ Then:
 - Suggest specific changes to the examiner's instructions (its prompt) that would prevent the problems you found. Write each as an instruction that could be pasted into a prompt. Only suggest changes your findings support.
 - Give an overall trust score from 1 to 10 for how far a student can rely on this feedback, and a verdict: "reliable" (8-10), "mostly_reliable" (5-7) or "unreliable" (1-4).
 
-Be specific and brief. If the feedback is good in some dimension, say so in one line and move on. If a page is unreadable, say which and lower your confidence instead of guessing.`;
+Be specific and brief. If the feedback is good in some dimension, say so in one line and move on. If a page is unreadable, say which and lower your confidence instead of guessing.
+
+Directive definitions the examiner was told to follow:
+${DIRECTIVE_DECODER}`;
 
 export function buildJudgeUserPrompt(opts: {
   question: string | null;
