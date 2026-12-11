@@ -23,7 +23,9 @@ export const run = internalAction({
     const evaluation = await ctx.runQuery(internal.evaluations.getForRun, { evaluationId });
     if (evaluation === null || evaluation.status !== "completed" || !evaluation.result) return;
 
-    if (!process.env.ANTHROPIC_API_KEY) {
+    // Tolerate a key pasted with quotes or a trailing newline.
+    const apiKey = (process.env.ANTHROPIC_API_KEY ?? "").trim().replace(/^["']|["']$/g, "");
+    if (!apiKey) {
       await ctx.runMutation(internal.evaluations.setJudge, {
         evaluationId,
         judgeStatus: "skipped",
@@ -75,7 +77,7 @@ export const run = internalAction({
         userText += `\n\nNote: these pages could not be attached (too large or missing): ${skipped.join(", ")}. Judge the rest and say what you could not check.`;
       }
 
-      const client = new Anthropic();
+      const client = new Anthropic({ apiKey });
       const stream = client.beta.messages.stream({
         model,
         max_tokens: 32000,
@@ -115,7 +117,10 @@ export const run = internalAction({
     } catch (err) {
       console.error(`Judge for ${evaluationId} failed`, err);
       let message = err instanceof Error ? err.message : String(err);
-      if (err instanceof Anthropic.AuthenticationError) message = "The Anthropic API key was rejected. Check ANTHROPIC_API_KEY in Convex.";
+      if (err instanceof Anthropic.AuthenticationError) {
+        const hint = apiKey.startsWith("sk-ant-api") ? "" : " It should start with sk-ant-api.";
+        message = `Anthropic rejected the API key (key ending …${apiKey.slice(-4)}).${hint} Anthropic said: ${message}`;
+      }
       else if (err instanceof Anthropic.RateLimitError) message = "Anthropic's rate limit was hit. Try the review again in a minute.";
       await ctx.runMutation(internal.evaluations.setJudge, {
         evaluationId,
