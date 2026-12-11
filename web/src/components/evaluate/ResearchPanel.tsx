@@ -105,7 +105,7 @@ export function ResearchPanel({ research }: { research?: AnyRecord | null }) {
                                                 </div>
                                                 {a.target && (
                                                     <p className="text-xs text-ev-text">
-                                                        <span className="font-medium">{a.serves === "gap" ? "Fills a gap: " : "Checks your point: "}</span>
+                                                        <span className="font-medium">{a.serves === "gap" ? "Fills a gap: " : a.serves === "student_point" ? "Checks your point: " : "Question dimension: "}</span>
                                                         {a.target}
                                                     </p>
                                                 )}
@@ -141,7 +141,7 @@ export function ResearchPanel({ research }: { research?: AnyRecord | null }) {
                                                 <p className="text-ev-text">{f.finding}</p>
                                                 {f.links_to?.target && (
                                                     <p className="mt-1 text-xs text-ev-text">
-                                                        <span className="font-medium">{f.links_to.kind === "gap" ? "Fills a gap: " : "About your point: "}</span>
+                                                        <span className="font-medium">{f.links_to.kind === "gap" ? "Fills a gap: " : f.links_to.kind === "student_point" ? "About your point: " : "Question dimension: "}</span>
                                                         {f.links_to.target}
                                                     </p>
                                                 )}
@@ -175,11 +175,6 @@ export function ResearchPanel({ research }: { research?: AnyRecord | null }) {
                                         <p className="mt-1">
                                             <span className="font-medium text-ev-text">Sites searched: </span>
                                             {sources.join(", ")}
-                                        </p>
-                                    )}
-                                    {research.dropped_unlinked > 0 && (
-                                        <p className="mt-1">
-                                            {research.dropped_unlinked} finding{research.dropped_unlinked === 1 ? " was" : "s were"} dropped because they didn&apos;t relate to your answer or a gap.
                                         </p>
                                     )}
                                     {research.note && <p className="mt-1">{research.note}</p>}
