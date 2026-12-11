@@ -28,7 +28,7 @@ import {
 export type GsPaper = Paper["id"];
 
 const DEFAULT_RESEARCH_MODEL = "claude-opus-5-5";
-/** The search step runs on Sonnet to save cost. Override with RESEARCH_SEARCH_MODEL. */
+/** The search step runs on Sonnet (medium effort) to save cost. Override with RESEARCH_SEARCH_MODEL / RESEARCH_SEARCH_EFFORT. */
 const DEFAULT_SEARCH_MODEL = "claude-sonnet-5-5";
 const FALLBACK_BETA = "server-side-fallback-2026-07-01";
 const MAX_PAUSE_RESUMES = 4;
@@ -254,8 +254,12 @@ export async function runResearch(opts: {
   const today = todayInIndia();
   const model = process.env.RESEARCH_MODEL || DEFAULT_RESEARCH_MODEL;
   const searchModel = process.env.RESEARCH_SEARCH_MODEL || DEFAULT_SEARCH_MODEL;
-  // Sonnet runs at high effort; if switched back to Opus, keep Opus at medium as before.
-  const searchEffort = searchModel.startsWith("claude-sonnet") ? "high" : "medium";
+  // Effort for the search step. Override with RESEARCH_SEARCH_EFFORT (low, medium, high, xhigh, max).
+  const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
+  const effortEnv = (process.env.RESEARCH_SEARCH_EFFORT ?? "").trim().toLowerCase();
+  const searchEffort: (typeof EFFORTS)[number] = (EFFORTS as readonly string[]).includes(effortEnv)
+    ? (effortEnv as (typeof EFFORTS)[number])
+    : "medium";
   const client = new Anthropic({ apiKey: opts.apiKey });
   let inputTokens = 0;
   let outputTokens = 0;
