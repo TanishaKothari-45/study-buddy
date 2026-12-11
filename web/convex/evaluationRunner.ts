@@ -11,7 +11,9 @@ import {
   parseEvaluationResponse,
 } from "./evaluation/prompts";
 
-const DEFAULT_MODEL = "gemini-2.5-pro";
+// gemini-2.5-pro is closed to new API users; Google recommends gemini-3.8-flash.
+// Override with GEMINI_MODEL_PRO on the Convex deployment.
+const DEFAULT_MODEL = "gemini-3.8-flash";
 const MAX_ATTEMPTS = 3;
 
 function isTransient(err: unknown): boolean {
@@ -79,7 +81,7 @@ export const run = internalAction({
       });
       const fileParts = uploaded.map((f) => createPartFromUri(f.uri!, f.mimeType!));
 
-      const evaluatorModel = process.env.GEMINI_MODEL_PRO ?? DEFAULT_MODEL;
+      const evaluatorModel = process.env.GEMINI_MODEL_PRO || DEFAULT_MODEL;
       let responseText = "";
       for (let attempt = 1; ; attempt++) {
         try {
@@ -88,7 +90,8 @@ export const run = internalAction({
             contents: [{ role: "user", parts: [...fileParts, { text: userPrompt }] }],
             config: {
               systemInstruction: EVALUATION_SYSTEM_PROMPT,
-              temperature: 0.1,
+              // Gemini 3 models are tuned for the default temperature (1.0); low values can cause looping.
+              ...(evaluatorModel.startsWith("gemini-2") ? { temperature: 0.1 } : {}),
               tools: [{ googleSearch: {} }],
             },
           });
