@@ -2,9 +2,9 @@
 
 import { ReactNode, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
-import { quoteFromWhere } from "@convex/evaluation/lineBoxes";
+import { AFTER_PREFIX, SPACE_PREFIX, insertKey, quoteFromWhere } from "@convex/evaluation/lineBoxes";
 import { MarginNote, photoKey, usePhotoPages } from "@/components/evaluate/PhotoStrip";
-import { FixOptions, GroupSummary, SeverityTag, VERDICT_STYLE, YouDrew } from "@/components/evaluate/EvaluationReport";
+import { FixOptions, GroupSummary, IdealLines, SeverityTag, VERDICT_STYLE, YouDrew } from "@/components/evaluate/EvaluationReport";
 
 /* The whole answer, page by page, like a checked copy: numbered red boxes on the
    student's own lines, and every note beside the line (laptop) or right under it
@@ -20,7 +20,10 @@ const RED = "#d0201a";
 
 /** A page as shown: a whole photo, or one half of a two-page spread. */
 type SubPage = { file: number; url: string; x0: number; x1: number; ar: number };
-type Note = { key: string; boxed: boolean; node: ReactNode };
+type Note = { key: string; boxed: boolean; node: ReactNode; num?: number };
+/** box: a solid red box on the student's words. after: "add here" just below a line. space: a dashed box on blank space. */
+type MarkKind = "box" | "after" | "space";
+type Mark = { box: Box; num: number; kind: MarkKind };
 
 function Card({ num, title, tone = "red", children }: { num?: number; title?: ReactNode; tone?: "red" | "green" | "blue"; children: ReactNode }) {
     const border = tone === "red" ? "border-l-[#d0201a]" : tone === "green" ? "border-l-ev-success" : "border-l-ev-info";
@@ -84,12 +87,13 @@ function LineNote({ line, item, num, top }: { line: AnyRecord; item: AnyRecord; 
     );
 }
 
-function MissingNote({ item, top }: { item: AnyRecord; top?: boolean }) {
+function MissingNote({ item, top, num }: { item: AnyRecord; top?: boolean; num?: number }) {
     return (
         <Card
+            num={num}
             title={
                 <>
-                    <MarginNote>^ {item.status === "missing" ? "Missing" : "Weak"}: {asText(item.element)}</MarginNote>
+                    <MarginNote>{num ? "Add here" : "^"} {item.status === "missing" ? "Missing" : "Weak"}: {asText(item.element)}</MarginNote>
                     <SeverityTag severity={asText(item.severity)} />
                     {top && <TopFix />}
                     <StatusChip status={item.status} />
@@ -125,7 +129,7 @@ function PresentationNote({ p, num }: { p: AnyRecord; num?: number }) {
 
 function CaNote({ a, num }: { a: AnyRecord; num?: number }) {
     return (
-        <Card num={num} tone="green" title={<><MarginNote>Add this here</MarginNote><Chip cls="bg-ev-plum/10 text-ev-plum">{asText(a.level) || "current affairs"}</Chip></>}>
+        <Card num={num} tone="green" title={<><MarginNote>{num ? "Add this here" : "Add this"}</MarginNote><Chip cls="bg-ev-plum/10 text-ev-plum">{asText(a.level) || "current affairs"}</Chip></>}>
             <p className="font-medium text-ev-text">
                 {asText(a.development)}
                 {asText(a.date) && <span className="font-normal text-ev-muted"> · {a.date}</span>}
@@ -137,22 +141,34 @@ function CaNote({ a, num }: { a: AnyRecord; num?: number }) {
     );
 }
 
-function VisualNotes({ v }: { v: AnyRecord }) {
-    const drew = v.you_drew && typeof v.you_drew === "object" ? (v.you_drew as AnyRecord) : null;
-    const adds = asArray<AnyRecord>(v.could_add);
+function CouldAdd({ d }: { d: AnyRecord }) {
     return (
-        <Card tone="blue" title={<><MarginNote>Diagram</MarginNote>{asText(v.needed) && <Chip cls="bg-ev-info/10 text-ev-info">Needed: {v.needed}</Chip>}</>}>
+        <div className="space-y-0.5">
+            <p>
+                <span className="font-semibold text-ev-accent">Could add ({asText(d.visual) || "visual"}): </span>
+                {asText(d.what)}
+            </p>
+            {asText(d.where) && <p className="text-ev-muted">Where: {d.where}</p>}
+            {asText(d.why_it_helps) && <p className="text-ev-muted">Why it helps: {d.why_it_helps}</p>}
+        </div>
+    );
+}
+
+/** The diagram verdict: what the student drew (worked / could be better) and any visuals not placed on the page. */
+function VisualNotes({ v, adds, num }: { v: AnyRecord; adds: AnyRecord[]; num?: number }) {
+    const drew = v.you_drew && typeof v.you_drew === "object" ? (v.you_drew as AnyRecord) : null;
+    return (
+        <Card num={num} tone="blue" title={<><MarginNote>{num ? "Your diagram" : "Diagram"}</MarginNote>{asText(v.needed) && <Chip cls="bg-ev-info/10 text-ev-info">Needed: {v.needed}</Chip>}</>}>
             {drew && asText(drew.verdict) !== "none" && <YouDrew d={drew} />}
-            {adds.map((d, i) => (
-                <div key={i} className="space-y-0.5">
-                    <p>
-                        <span className="font-semibold text-ev-accent">Could add ({asText(d.visual) || "visual"}): </span>
-                        {asText(d.what)}
-                    </p>
-                    {asText(d.where) && <p className="text-ev-muted">Where: {d.where}</p>}
-                    {asText(d.why_it_helps) && <p className="text-ev-muted">Why it helps: {d.why_it_helps}</p>}
-                </div>
-            ))}
+            {adds.map((d, i) => <CouldAdd key={i} d={d} />)}
+        </Card>
+    );
+}
+
+function CouldAddNote({ d, num }: { d: AnyRecord; num?: number }) {
+    return (
+        <Card num={num} tone="blue" title={<><MarginNote>Add a {asText(d.visual) || "visual"} here</MarginNote><Chip cls="bg-ev-info/10 text-ev-info">Diagram</Chip></>}>
+            <CouldAdd d={d} />
         </Card>
     );
 }
@@ -168,47 +184,64 @@ function groupForWhere(where: string, groups: AnyRecord[]): number {
     });
 }
 
-/** One horizontal slice of a page, with the red boxes that fall inside it. Pure CSS, so it scales with the column. */
-function Slice({ sp, y0, y1, marks }: { sp: SubPage; y0: number; y1: number; marks: { box: Box; num: number }[] }) {
+/** The whole page with its marks. Pure CSS percentages, so it scales with the column. The active mark is bold; the rest fade. */
+function PageImage({ sp, marks, active }: { sp: SubPage; marks: Mark[]; active: number | null }) {
     const w = sp.x1 - sp.x0;
-    const h = y1 - y0;
-    if (h <= 0) return null;
     const pct = (n: number) => `${n}%`;
+    const X = (x: number) => ((x - sp.x0) / w) * 100;
+    const Y = (y: number) => y / 10;
     return (
-        <div className="relative w-full overflow-hidden bg-white" style={{ aspectRatio: `${sp.ar * 1000} / ${h}` }}>
+        <div className="relative w-full overflow-hidden bg-white" style={{ aspectRatio: `${sp.ar}` }}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
                 src={sp.url}
                 alt=""
                 draggable={false}
-                className="absolute max-w-none select-none"
-                style={{ width: pct((1000 / w) * 100), height: pct((1000 / h) * 100), left: pct((-sp.x0 / w) * 100), top: pct((-y0 / h) * 100) }}
+                className="absolute top-0 h-full max-w-none select-none"
+                style={{ width: pct((1000 / w) * 100), left: pct((-sp.x0 / w) * 100) }}
             />
-            {marks
-                .filter((m) => m.box[2] > y0 && m.box[0] < y1)
-                .map((m, i) => {
-                    const [ymin, xmin, ymax, xmax] = m.box;
+            {marks.map((m) => {
+                const [ymin, xmin, ymax, xmax] = m.box;
+                const faded = active !== null && active !== m.num;
+                const thick = active === m.num ? 3 : 2;
+                const badge = (top: string) => (
+                    <span
+                        className="pointer-events-none absolute flex h-[22px] w-[22px] items-center justify-center rounded-full bg-white/90 text-[12px] font-bold"
+                        style={{ border: `2px solid ${RED}`, color: RED, left: `max(2px, calc(${pct(X(xmin))} - 26px))`, top }}
+                    >
+                        {m.num}
+                    </span>
+                );
+                if (m.kind === "after") {
+                    // "Add here" just below the named line or heading: a caret and a dashed line.
+                    const y = Math.min(990, ymax + 6);
+                    const right = Math.max(xmax, Math.min(sp.x1, xmin + (sp.x1 - sp.x0) * 0.35));
                     return (
-                        <span key={i} aria-hidden>
-                            <span
-                                className="pointer-events-none absolute rounded-[6px_9px_5px_8px]"
-                                style={{
-                                    border: `2px solid ${RED}`,
-                                    left: pct(((xmin - sp.x0) / w) * 100 - 0.8),
-                                    top: pct(((ymin - y0) / h) * 100 - 0.6),
-                                    width: pct(((xmax - xmin) / w) * 100 + 1.6),
-                                    height: pct(((ymax - ymin) / h) * 100 + 1.2),
-                                }}
-                            />
-                            <span
-                                className="pointer-events-none absolute flex h-[22px] w-[22px] items-center justify-center rounded-full bg-white/85 text-[12px] font-bold"
-                                style={{ border: `2px solid ${RED}`, color: RED, left: `max(2px, calc(${pct(((xmin - sp.x0) / w) * 100)} - 26px))`, top: pct(((ymin - y0) / h) * 100) }}
-                            >
-                                {m.num}
+                        <span key={m.num} aria-hidden className="transition-opacity" style={{ opacity: faded ? 0.4 : 1 }}>
+                            <span className="pointer-events-none absolute" style={{ left: pct(X(xmin)), width: pct(X(right) - X(xmin)), top: pct(Y(y)), borderTop: `${thick}px dashed ${RED}` }} />
+                            <span className="pointer-events-none absolute -translate-x-1/2 text-[20px] font-bold leading-none" style={{ color: RED, left: pct(X(xmin) + 1.5), top: `calc(${pct(Y(y))} - 2px)` }}>
+                                ^
                             </span>
+                            {badge(`calc(${pct(Y(y))} - 11px)`)}
                         </span>
                     );
-                })}
+                }
+                return (
+                    <span key={m.num} aria-hidden className="transition-opacity" style={{ opacity: faded ? 0.4 : 1 }}>
+                        <span
+                            className="pointer-events-none absolute rounded-[6px_9px_5px_8px]"
+                            style={{
+                                border: `${thick}px ${m.kind === "space" ? "dashed" : "solid"} ${RED}`,
+                                left: pct(X(xmin) - 0.8),
+                                top: pct(Y(ymin) - 0.6),
+                                width: pct(X(xmax) - X(xmin) + 1.6),
+                                height: pct(Y(ymax - ymin) + 1.2),
+                            }}
+                        />
+                        {badge(pct(Y(ymin)))}
+                    </span>
+                );
+            })}
         </div>
     );
 }
@@ -228,109 +261,148 @@ export function CheckedCopy({ fb, top }: { fb: AnyRecord; top: Set<AnyRecord> })
         } else subPages.push({ file: i, url: p.url, x0: 0, x1: 1000, ar: s.w / s.h });
     });
 
-    // Where a quote sits: which shown page, and its box.
-    const place = (quote: unknown): { sp: number; box: Box } | null => {
-        const hit = boxes.get(photoKey(quote));
+    const at = (key: string, kind: MarkKind): { sp: number; box: Box; kind: MarkKind } | null => {
+        const hit = boxes.get(key);
         if (!hit) return null;
         const cx = (hit.box[1] + hit.box[3]) / 2;
         const sp = subPages.findIndex((s) => s.file === hit.page - 1 && cx >= s.x0 && cx < s.x1);
-        return sp < 0 ? null : { sp, box: hit.box };
+        return sp < 0 ? null : { sp, box: hit.box, kind };
     };
+    // A line the student wrote: a solid box on the words.
+    const place = (quote: unknown) => at(photoKey(quote), "box");
+    // Something to add: a dashed mark below the named line, or a dashed box on blank space.
+    const placeAdd = (what: unknown) => at(SPACE_PREFIX + insertKey(what), "space") ?? at(AFTER_PREFIX + insertKey(what), "after");
 
-    type Boxed = { sp: number; box: Box; node: (num: number) => ReactNode; key: string; after: Note[] };
-    const boxed: Boxed[] = [];
-    const front: Note[] = []; // part notes that come before any boxed line
-    const tail: Note[] = []; // whole-answer notes
+    // Every note belongs to a part of the answer. Within a part: the part card (the ideal + summary),
+    // then what is covered, then the fixes. A marked note sits on the page of its mark.
+    type Spot = { sp: number; box: Box; kind: MarkKind };
+    type Entry = { key: string; spot: Spot | null; node: (num?: number) => ReactNode };
     const groups = asArray<AnyRecord>(fb.answer_vs_ideal);
-    const groupExtras: Note[][] = groups.map(() => []);
-    const groupLast: (Boxed | null)[] = groups.map(() => null);
-    const keep = (gi: number, b: Boxed) => {
-        const cur = groupLast[gi];
-        if (!cur || b.sp > cur.sp || (b.sp === cur.sp && b.box[2] > cur.box[2])) groupLast[gi] = b;
-    };
+    const structure: AnyRecord = fb.examiner_expectation_blueprint?.ideal_logical_structure ?? {};
+    const parts: Entry[][] = groups.map(() => []);
+    const tail: Note[] = []; // whole-answer notes
+    const loose: Entry[] = []; // marked notes with no part yet (fact check, presentation, …)
 
     groups.forEach((g, gi) => {
-        if (asText(g.summary)) groupExtras[gi].push({ key: `s${gi}`, boxed: false, node: <Card title={<span className="text-sm font-semibold italic text-ev-text">{asText(g.group)}</span>}><GroupSummary text={g.summary} /></Card> });
+        parts[gi].push({
+            key: `s${gi}`,
+            spot: null,
+            node: () => (
+                <Card title={<span className="text-sm font-semibold italic text-ev-text">{asText(g.group)}</span>}>
+                    <IdealLines group={asText(g.group)} structure={structure} />
+                    {asText(g.summary) && <GroupSummary text={g.summary} />}
+                </Card>
+            ),
+        });
         const covered = asArray<AnyRecord>(g.items).filter((it) => it.status === "covered").map((it) => asText(it.element)).filter(Boolean);
-        if (covered.length) groupExtras[gi].push({ key: `c${gi}`, boxed: false, node: <Card tone="green" title={<span className="font-semibold text-ev-success">✓ Covered</span>}><ul className="list-disc pl-5 text-ev-text/90">{covered.map((c, i) => <li key={i}>{c}</li>)}</ul></Card> });
+        if (covered.length) parts[gi].push({ key: `c${gi}`, spot: null, node: () => <Card tone="green" title={<span className="font-semibold text-ev-success">✓ Covered</span>}><ul className="list-disc pl-5 text-ev-text/90">{covered.map((c, i) => <li key={i}>{c}</li>)}</ul></Card> });
         asArray<AnyRecord>(g.items).forEach((it, ii) => {
             if (it.status === "covered") return;
             const lines = asArray<AnyRecord>(it.your_lines);
             if (lines.length === 0) {
-                groupExtras[gi].push({ key: `m${gi}-${ii}`, boxed: false, node: <MissingNote item={it} top={top.has(it)} /> });
+                parts[gi].push({ key: `m${gi}-${ii}`, spot: placeAdd(it.element), node: (n) => <MissingNote item={it} top={top.has(it)} num={n} /> });
                 return;
             }
-            lines.forEach((l, li) => {
-                const at = place(l.you_wrote);
-                if (at) {
-                    const b: Boxed = { ...at, key: `l${gi}-${ii}-${li}`, after: [], node: (n) => <LineNote line={l} item={it} num={n} top={top.has(it)} /> };
-                    boxed.push(b);
-                    keep(gi, b);
-                } else groupExtras[gi].push({ key: `l${gi}-${ii}-${li}`, boxed: false, node: <LineNote line={l} item={it} top={top.has(it)} /> });
-            });
+            lines.forEach((l, li) => parts[gi].push({ key: `l${gi}-${ii}-${li}`, spot: place(l.you_wrote), node: (n) => <LineNote line={l} item={it} num={n} top={top.has(it)} /> }));
         });
     });
 
     asArray<AnyRecord>(fb.fact_errors).forEach((f, i) => {
-        const at = place(f.you_wrote);
-        if (at) boxed.push({ ...at, key: `f${i}`, after: [], node: (n) => <FactNote f={f} num={n} /> });
+        const spot = place(f.you_wrote);
+        if (spot) loose.push({ key: `f${i}`, spot, node: (n) => <FactNote f={f} num={n} /> });
         else tail.push({ key: `f${i}`, boxed: false, node: <FactNote f={f} /> });
     });
     asArray<AnyRecord>(fb.presentation).forEach((p, i) => {
-        const at = place(p.you_wrote);
-        if (at) boxed.push({ ...at, key: `p${i}`, after: [], node: (n) => <PresentationNote p={p} num={n} /> });
+        const spot = place(p.you_wrote);
+        if (spot) loose.push({ key: `p${i}`, spot, node: (n) => <PresentationNote p={p} num={n} /> });
         else tail.push({ key: `p${i}`, boxed: false, node: <PresentationNote p={p} /> });
     });
     const ca = fb.current_affairs_feedback && typeof fb.current_affairs_feedback === "object" ? (fb.current_affairs_feedback as AnyRecord) : null;
     asArray<AnyRecord>(ca?.add).forEach((a, i) => {
-        const at = place(quoteFromWhere(a.where));
-        if (at) {
-            boxed.push({ ...at, key: `a${i}`, after: [], node: (n) => <CaNote a={a} num={n} /> });
-            return;
-        }
+        const spot = placeAdd(a.development) ?? place(quoteFromWhere(a.where));
         const gi = groupForWhere(asText(a.where), groups);
-        (gi >= 0 ? groupExtras[gi] : tail).push({ key: `a${i}`, boxed: false, node: <CaNote a={a} /> });
+        const e: Entry = { key: `a${i}`, spot, node: (n) => <CaNote a={a} num={n} /> };
+        if (gi >= 0) parts[gi].push(e);
+        else if (spot) loose.push(e);
+        else tail.push({ key: e.key, boxed: false, node: e.node() });
     });
     const visual = fb.visual_feedback && typeof fb.visual_feedback === "object" ? (fb.visual_feedback as AnyRecord) : null;
     if (visual) {
+        const unplaced: AnyRecord[] = [];
+        asArray<AnyRecord>(visual.could_add).forEach((d, i) => {
+            const spot = placeAdd(d.what);
+            if (!spot) return unplaced.push(d);
+            const gi = groupForWhere(asText(d.where), groups);
+            const e: Entry = { key: `d${i}`, spot, node: (n) => <CouldAddNote d={d} num={n} /> };
+            (gi >= 0 ? parts[gi] : loose).push(e);
+        });
+        const drew = visual.you_drew && typeof visual.you_drew === "object" && asText(visual.you_drew.verdict) !== "none";
         const drawing = place("__drawing__");
-        const node = <VisualNotes v={visual} />;
-        if (drawing) boxed.push({ ...drawing, key: "v", after: [], node: (n) => <div className="space-y-1"><Card num={n}><span className="text-ev-muted">Your diagram</span></Card>{node}</div> });
-        else {
-            const gi = groupForWhere(asText(asArray<AnyRecord>(visual.could_add)[0]?.where), groups);
-            (gi >= 0 ? groupExtras[gi] : tail).push({ key: "v", boxed: false, node });
+        if (drawing) loose.push({ key: "v", spot: drawing, node: (n) => <VisualNotes v={visual} adds={unplaced} num={n} /> });
+        else if (drew || unplaced.length || asText(visual.needed)) {
+            const gi = groupForWhere(asText(unplaced[0]?.where), groups);
+            const node = <VisualNotes v={visual} adds={unplaced} />;
+            if (gi >= 0) parts[gi].push({ key: "v", spot: null, node: () => node });
+            else tail.push({ key: "v", boxed: false, node });
         }
     }
 
-    // Number boxes in reading order.
-    boxed.sort((a, b) => a.sp - b.sp || a.box[0] - b.box[0] || a.box[1] - b.box[1]);
-    // Part notes go after the last boxed line of their part (or of an earlier part).
-    let last: Boxed | null = null;
-    groups.forEach((_, gi) => {
-        const b: Boxed | null = groupLast[gi] ?? last;
-        if (groupLast[gi]) last = groupLast[gi];
-        (b ? b.after : front).push(...groupExtras[gi]);
+    // Reading position of a mark ("add here" marks sit just below their line).
+    const pos = (s: Spot) => s.sp * 10000 + (s.kind === "after" ? s.box[2] : s.box[0]);
+    // A loose marked note joins the part whose marks come just before it on the page.
+    for (const e of loose) {
+        let best = 0;
+        let bestPos = -1;
+        parts.forEach((list, gi) =>
+            list.forEach((x) => {
+                if (x.spot && pos(x.spot) <= pos(e.spot!) && pos(x.spot) > bestPos) {
+                    bestPos = pos(x.spot);
+                    best = gi;
+                }
+            }),
+        );
+        if (parts.length) parts[best].push(e);
+        else tail.push({ key: e.key, boxed: false, node: e.node() });
+    }
+    // Inside a part, fixes on the page come in reading order after the part card and Covered.
+    parts.forEach((list) => {
+        const head = list.filter((x) => x.key.startsWith("s") || x.key.startsWith("c"));
+        const rest = list.filter((x) => !head.includes(x));
+        const marked = rest.filter((x) => x.spot).sort((a, b) => pos(a.spot!) - pos(b.spot!));
+        // Unmarked fixes keep their place next to the marked fix that came before them.
+        const ordered: Entry[] = [];
+        let mi = 0;
+        for (const x of rest) {
+            if (x.spot) ordered.push(marked[mi++]);
+            else ordered.push(x);
+        }
+        list.splice(0, list.length, ...head, ...ordered);
     });
 
-    // Slides: each shown page with about two boxes at a time, plus every note that goes with them.
-    const PER_SLIDE = 2;
-    type Slide = { sp: number; marks: { box: Box; num: number }[]; notes: Note[] };
-    const slides: Slide[] = [];
-    subPages.forEach((_, si) => {
-        const mine = boxed.map((b, i) => ({ b, num: i + 1 })).filter((x) => x.b.sp === si);
-        const lead = si === 0 ? front : [];
-        if (mine.length === 0) {
-            slides.push({ sp: si, marks: [], notes: lead });
-            return;
+    // Page of each entry: its mark's page, else the page of the entry before it (the first part starts on page 1).
+    const perPage: Entry[][] = subPages.map(() => []);
+    let page = 0;
+    parts.forEach((list) => {
+        const firstMarked = list.find((x) => x.spot);
+        if (firstMarked) page = firstMarked.spot!.sp;
+        for (const x of list) {
+            if (x.spot) page = x.spot.sp;
+            if (perPage[page]) perPage[page].push(x);
         }
-        for (let k = 0; k < mine.length; k += PER_SLIDE) {
-            const chunk = mine.slice(k, k + PER_SLIDE);
-            slides.push({
-                sp: si,
-                marks: chunk.map((x) => ({ box: x.b.box, num: x.num })),
-                notes: [...(k === 0 ? lead : []), ...chunk.flatMap((x) => [{ key: x.b.key, boxed: true, node: x.b.node(x.num) }, ...x.b.after])],
-            });
-        }
+    });
+    if (subPages.length === 0) parts.flat().forEach((x) => tail.push({ key: x.key, boxed: false, node: x.node() }));
+
+    // Number marks in the order the notes are read, page by page.
+    let num = 0;
+    const slides: Slide[] = perPage.map((list, si) => {
+        const marks: Mark[] = [];
+        const notes: Note[] = list.map((x) => {
+            if (!x.spot) return { key: x.key, boxed: false, node: x.node() };
+            num += 1;
+            marks.push({ box: x.spot.box, num, kind: x.spot.kind });
+            return { key: x.key, boxed: true, num, node: x.node(num) };
+        });
+        return { sp: si, marks, notes };
     });
 
     return (
@@ -356,8 +428,54 @@ export function CheckedCopy({ fb, top }: { fb: AnyRecord; top: Set<AnyRecord> })
     );
 }
 
-function Slides({ slides, subPages }: { slides: { sp: number; marks: { box: Box; num: number }[]; notes: Note[] }[]; subPages: SubPage[] }) {
+type Slide = { sp: number; marks: Mark[]; notes: Note[] };
+
+/** Notes for one page, in a column as tall as the page (laptop) that scrolls and snaps note by note. */
+function NotesColumn({ notes, onActive }: { notes: Note[]; onActive: (num: number | null) => void }) {
+    const ref = useRef<HTMLDivElement>(null);
+    const lastRef = useRef<number | null>(null);
+    const onScroll = () => {
+        const el = ref.current;
+        if (!el) return;
+        const topY = el.getBoundingClientRect().top + 8;
+        let current: number | null = null;
+        for (const child of Array.from(el.children) as HTMLElement[]) {
+            const r = child.getBoundingClientRect();
+            const n = child.dataset.num ? Number(child.dataset.num) : null;
+            if (r.bottom > topY) {
+                current = n ?? lastRef.current;
+                break;
+            }
+            if (n) lastRef.current = n;
+        }
+        onActive(el.scrollTop < 4 && !notes[0]?.num ? null : current);
+    };
+    return (
+        <div className="relative min-h-0">
+            <div
+                ref={ref}
+                onScroll={onScroll}
+                className="max-h-[70vh] snap-y snap-proximity space-y-2 overflow-y-auto overscroll-contain pr-1 md:absolute md:inset-0 md:max-h-none"
+            >
+                {notes.length ? (
+                    notes.map((n) => (
+                        <div key={n.key} data-num={n.num ?? ""} className="snap-start" onMouseEnter={() => n.num && onActive(n.num)}>
+                            {n.node}
+                        </div>
+                    ))
+                ) : (
+                    <p className="text-sm italic text-ev-muted">Nothing marked on this page.</p>
+                )}
+                <div className="h-6" aria-hidden />
+            </div>
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 hidden h-8 bg-gradient-to-t from-ev-surface to-transparent md:block" aria-hidden />
+        </div>
+    );
+}
+
+function Slides({ slides, subPages }: { slides: Slide[]; subPages: SubPage[] }) {
     const [active, setActive] = useState(0);
+    const [focus, setFocus] = useState<number | null>(null);
     const trackRef = useRef<HTMLDivElement>(null);
     const go = (i: number) => {
         const el = trackRef.current;
@@ -365,30 +483,31 @@ function Slides({ slides, subPages }: { slides: { sp: number; marks: { box: Box;
         const next = Math.max(0, Math.min(slides.length - 1, i));
         el.scrollTo({ left: next * el.clientWidth, behavior: "smooth" });
         setActive(next);
+        setFocus(null);
     };
     if (slides.length === 0) return null;
     const cur = slides[Math.min(active, slides.length - 1)];
-    const ofPage = slides.filter((s) => s.sp === cur.sp);
-    const label = `Page ${cur.sp + 1}${ofPage.length > 1 ? ` · ${ofPage.indexOf(cur) + 1} of ${ofPage.length}` : ""}`;
+    const marked = cur.marks.length;
+    const label = `Page ${cur.sp + 1} of ${slides.length}${marked ? ` · ${marked} mark${marked > 1 ? "s" : ""}` : ""}`;
     const navBtn = "flex h-9 min-w-9 items-center justify-center rounded-full border border-ev-border bg-ev-surface px-3 text-sm font-semibold text-ev-text disabled:opacity-30";
     const nav = (
         <div className="flex items-center justify-between gap-2">
-            <button type="button" className={navBtn} onClick={() => go(active - 1)} disabled={active === 0} aria-label="Previous">‹</button>
+            <button type="button" className={navBtn} onClick={() => go(active - 1)} disabled={active === 0} aria-label="Previous page">‹</button>
             <div className="flex flex-col items-center gap-1">
                 <span className="text-xs font-semibold uppercase tracking-wide text-ev-muted">{label}</span>
                 <span className="flex flex-wrap justify-center gap-1">
-                    {slides.map((s, i) => (
+                    {slides.map((_, i) => (
                         <button
                             key={i}
                             type="button"
-                            aria-label={`Slide ${i + 1}`}
+                            aria-label={`Page ${i + 1}`}
                             onClick={() => go(i)}
-                            className={cn("h-2 rounded-full transition-all", i === active ? "w-5 bg-[#d0201a]" : "w-2 bg-ev-border", i > 0 && slides[i - 1].sp !== s.sp && "ml-2")}
+                            className={cn("h-2 rounded-full transition-all", i === active ? "w-5 bg-[#d0201a]" : "w-2 bg-ev-border")}
                         />
                     ))}
                 </span>
             </div>
-            <button type="button" className={navBtn} onClick={() => go(active + 1)} disabled={active >= slides.length - 1} aria-label="Next">›</button>
+            <button type="button" className={navBtn} onClick={() => go(active + 1)} disabled={active >= slides.length - 1} aria-label="Next page">›</button>
         </div>
     );
     return (
@@ -400,18 +519,19 @@ function Slides({ slides, subPages }: { slides: { sp: number; marks: { box: Box;
                 onScroll={(e) => {
                     const el = e.currentTarget;
                     const i = Math.round(el.scrollLeft / Math.max(1, el.clientWidth));
-                    if (i !== active) setActive(i);
+                    if (i !== active) {
+                        setActive(i);
+                        setFocus(null);
+                    }
                 }}
             >
                 {slides.map((s, i) => (
                     <div key={i} className="w-full shrink-0 snap-start px-0.5">
                         <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_minmax(300px,400px)] md:gap-4">
-                            <div className="overflow-hidden rounded-lg border border-ev-border">
-                                <Slice sp={subPages[s.sp]} y0={0} y1={1000} marks={s.marks} />
+                            <div className="self-start overflow-hidden rounded-lg border border-ev-border">
+                                <PageImage sp={subPages[s.sp]} marks={s.marks} active={i === active ? focus : null} />
                             </div>
-                            <div className="space-y-2">
-                                {s.notes.length ? s.notes.map((n) => <div key={n.key}>{n.node}</div>) : <p className="text-sm italic text-ev-muted">Nothing marked on this page.</p>}
-                            </div>
+                            <NotesColumn notes={s.notes} onActive={(n) => i === active && setFocus(n)} />
                         </div>
                     </div>
                 ))}

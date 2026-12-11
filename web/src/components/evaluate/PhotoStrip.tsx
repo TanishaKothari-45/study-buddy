@@ -43,9 +43,14 @@ export function usePhotoPages() {
 
 export { keyOf as photoKey };
 
-/** The photo strip for a quote, or null when this line wasn't placed on the photo. */
+// Dashboard view shows the typed "You wrote" quotes; the photo with red boxes lives in Page view.
+// Set to true to bring the cropped strips back into the dashboard cards.
+const STRIPS_IN_DASHBOARD = false;
+
+/** The photo strip for a quote, or null when this line wasn't placed on the photo (or strips are off). */
 export function usePhotoBox(quote: unknown) {
     const { pages, boxes } = useContext(PhotoCtx);
+    if (!STRIPS_IN_DASHBOARD) return null;
     const hit = boxes.get(keyOf(quote));
     const page = hit ? pages[hit.page - 1] : undefined;
     if (!hit || !page?.url || !page.contentType.startsWith("image/")) return null;

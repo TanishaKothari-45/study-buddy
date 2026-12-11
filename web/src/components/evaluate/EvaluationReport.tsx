@@ -21,7 +21,7 @@ import {
     ThumbsUp,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { blueprintLines } from "@/lib/blueprintLines";
+import { blueprintLines, idealFor } from "@/lib/blueprintLines";
 import { CountUp, Highlight, ScoreRing } from "@/components/evaluate/motion";
 import { MarginNote, PhotoStrip, usePhotoBox } from "@/components/evaluate/PhotoStrip";
 import { quoteFromWhere } from "@convex/evaluation/lineBoxes";
@@ -466,15 +466,38 @@ export function GroupSummary({ text }: { text: string }) {
     );
 }
 
-function AnswerVsIdeal({ groups, top }: { groups: AnyRecord[]; top: Set<AnyRecord> }) {
+/** The ideal structure's lines for one part (Start with / Why it matters, the dimensions, Sum up / Way ahead). Same in both views. */
+export function IdealLines({ group, structure }: { group: string; structure: AnyRecord }) {
+    const ideal = idealFor(group, structure);
+    if (ideal.length === 0) return null;
+    return (
+        <div className="mt-1.5 space-y-1 rounded-md bg-ev-success/5 px-2.5 py-2 text-sm">
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-ev-success">The ideal</p>
+            {ideal.map((l, i) => (
+                <p key={i} className="text-ev-text/90">
+                    {l.label && <span className="font-semibold text-ev-text">{l.label}: </span>}
+                    {l.text}
+                </p>
+            ))}
+        </div>
+    );
+}
+
+/** Covered items first, then weak and missing ones, each group in its own order. Page view uses the same order. */
+export function coveredFirst(items: AnyRecord[]): AnyRecord[] {
+    return [...items.filter((it) => it.status === "covered"), ...items.filter((it) => it.status !== "covered")];
+}
+
+function AnswerVsIdeal({ groups, top, structure }: { groups: AnyRecord[]; top: Set<AnyRecord>; structure: AnyRecord }) {
     return (
         <div className="space-y-6">
             {groups.map((g, gi) => (
                 <div key={gi}>
                     <h4 className="text-sm font-semibold italic text-ev-text">{asText(g.group) || `Part ${gi + 1}`}</h4>
+                    <IdealLines group={asText(g.group)} structure={structure} />
                     {asText(g.summary) && <GroupSummary text={g.summary} />}
                     <div className="mt-1 divide-y divide-ev-border">
-                        {asArray<AnyRecord>(g.items).map((it, i) => (
+                        {coveredFirst(asArray<AnyRecord>(g.items)).map((it, i) => (
                             <ReviewItem key={i} it={it} isTop={top.has(it)} />
                         ))}
                     </div>
@@ -1151,7 +1174,7 @@ export function EvaluationReport({ result }: { result: AnyRecord }) {
                             ))}
                         </div>
                     )}
-                    {pageView ? <CheckedCopy fb={fb} top={top} /> : <AnswerVsIdeal groups={review} top={top} />}
+                    {pageView ? <CheckedCopy fb={fb} top={top} /> : <AnswerVsIdeal groups={review} top={top} structure={structure} />}
                 </Section>
             )}
 

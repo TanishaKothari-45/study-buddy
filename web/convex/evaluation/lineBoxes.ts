@@ -8,7 +8,7 @@
 /** One located quote. box is [ymin, xmin, ymax, xmax] on a 0-1000 grid of that page. */
 export type LineBox = { quote: string; page: number; box: [number, number, number, number] };
 
-export const LINE_BOX_PROMPT_VERSION = "locate-v1";
+export const LINE_BOX_PROMPT_VERSION = "locate-v2";
 
 /** Normalise a quote so the UI can look it up the same way the locate step stored it. */
 export function quoteKey(q: unknown): string {
@@ -103,11 +103,52 @@ export function drawingToFind(feedback: unknown): string {
   return d.what.trim();
 }
 
-export function locatePrompt(quotes: string[], drawing = ""): string {
+/**
+ * Something the student did NOT write (a missing point, a current-affairs addition,
+ * a diagram they could add), with the examiner's "where" so it can get an
+ * "Add here" mark on the page.
+ */
+export type InsertSpot = { key: string; what: string; where: string };
+
+/** Stored under these keys: after a line (anchor = that line or heading) or in blank space on the page. */
+export const AFTER_PREFIX = "__after__:";
+export const SPACE_PREFIX = "__space__:";
+export const insertKey = (what: unknown): string => quoteKey(what).toLowerCase().slice(0, 160);
+
+/** Every point that should be added somewhere, each with its where hint. */
+export function collectInserts(feedback: unknown, max = 25): InsertSpot[] {
+  if (!isRec(feedback)) return [];
+  const out: InsertSpot[] = [];
+  const seen = new Set<string>();
+  const add = (what: unknown, where: unknown) => {
+    const key = insertKey(what);
+    if (key.length < 3 || seen.has(key) || out.length >= max) return;
+    seen.add(key);
+    out.push({ key, what: quoteKey(what), where: quoteKey(where) });
+  };
+  for (const g of Array.isArray(feedback.answer_vs_ideal) ? feedback.answer_vs_ideal : []) {
+    if (!isRec(g)) continue;
+    for (const it of Array.isArray(g.items) ? g.items : []) {
+      if (!isRec(it) || it.status === "covered") continue;
+      if (Array.isArray(it.your_lines) && it.your_lines.length > 0) continue;
+      add(it.element, `${typeof g.group === "string" ? g.group : ""}${typeof it.fix === "string" ? ` (fix: ${it.fix})` : ""}`);
+    }
+  }
+  const ca = feedback.current_affairs_feedback;
+  if (isRec(ca)) for (const a of Array.isArray(ca.add) ? ca.add : []) if (isRec(a)) add(a.development, a.where);
+  const v = feedback.visual_feedback;
+  if (isRec(v)) for (const d of Array.isArray(v.could_add) ? v.could_add : []) if (isRec(d)) add(d.what, `${typeof d.visual === "string" ? `a ${d.visual}, ` : ""}${typeof d.where === "string" ? d.where : ""}`);
+  return out;
+}
+
+export function locatePrompt(quotes: string[], drawing = "", inserts: InsertSpot[] = []): string {
   const draw = drawing
     ? `\n\nAlso find the student's drawing described here and return its page and a box around the whole drawing as "drawing": ${JSON.stringify(drawing)}. If there is no such drawing, return null for drawing.`
     : "";
-  return locateQuotesPrompt(quotes) + draw;
+  const ins = inserts.length
+    ? `\n\nLast, below is a numbered list of points the student did NOT write, each with where an examiner said it should go. For each one, return it in "inserts" with its number. Find the heading or line of the student's writing that the "where" names or points to (for example "Part 2 > under 'Changes in snow cover'" means the heading "Changes in snow cover"). Return kind "after_line" with the page and a box around that heading or line; the point will be marked just below it. If it fits better in empty space on the page (for example a diagram in a blank area), return kind "blank_space" with a box around that empty space. Rough placement is fine, but if you can't tell where it goes, return null for box_2d.\n\n${inserts.map((x, i) => `${i + 1}. ${JSON.stringify(x.what)}. Where: ${JSON.stringify(x.where || "not given")}`).join("\n")}`
+    : "";
+  return locateQuotesPrompt(quotes) + draw + ins;
 }
 
 function locateQuotesPrompt(quotes: string[]): string {
@@ -125,6 +166,19 @@ export const LOCATE_RESPONSE_SCHEMA = {
         type: "object",
         properties: {
           n: { type: "integer" },
+          page: { type: "integer" },
+          box_2d: { type: "array", items: { type: "number" }, nullable: true },
+        },
+        required: ["n"],
+      },
+    },
+    inserts: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          n: { type: "integer" },
+          kind: { type: "string", enum: ["after_line", "blank_space"] },
           page: { type: "integer" },
           box_2d: { type: "array", items: { type: "number" }, nullable: true },
         },
