@@ -280,6 +280,29 @@ function YourLine({ line }: { line: AnyRecord }) {
                     {line.fix}
                 </p>
             )}
+            <FixOptions options={line.options} />
+        </div>
+    );
+}
+
+/** Extra ways to strengthen a point, from the research or lasting references. The student picks one or two. */
+function FixOptions({ options }: { options: unknown }) {
+    const list = asArray<AnyRecord>(options).filter((o) => asText(o.add));
+    if (list.length === 0) return null;
+    return (
+        <div className="mt-1 rounded-md bg-ev-success/5 px-3 py-2">
+            <p className="text-xs font-semibold uppercase tracking-wide text-ev-success">Or pick from</p>
+            <ul className="mt-1 space-y-1">
+                {list.map((o, i) => (
+                    <li key={i} className="flex gap-2 text-ev-text/90">
+                        <span aria-hidden className="text-ev-success">•</span>
+                        <span>
+                            {o.add}
+                            {asText(o.where) && <span className="text-ev-muted"> · {o.where}</span>}
+                        </span>
+                    </li>
+                ))}
+            </ul>
         </div>
     );
 }
@@ -327,6 +350,11 @@ function ReviewItem({ it, isTop }: { it: AnyRecord; isTop: boolean }) {
                         <span className="font-semibold text-ev-success">Fix: </span>
                         {it.fix}
                     </p>
+                )}
+                {!covered && lines.length === 0 && (
+                    <div className="text-sm">
+                        <FixOptions options={it.options} />
+                    </div>
                 )}
                 {lines.length > 0 && (
                     <div className="space-y-2 pt-1">

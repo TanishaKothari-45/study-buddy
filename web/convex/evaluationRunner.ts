@@ -11,7 +11,7 @@ import {
   parseEvaluationResponse,
 } from "./evaluation/prompts";
 import { EVALUATION_RESPONSE_SCHEMA, checkEvaluation } from "./evaluation/outputSchema";
-import { type Research, researchForGradingPrompt, runResearch, todayInIndia } from "./research";
+import { type Research, addMissedFindings, researchForGradingPrompt, runResearch, todayInIndia } from "./research";
 import { type FactCorrection, factCheckFeedback } from "./factCheck";
 import { evaluationTraceSeed, geminiUsage, promptVersion, startTracer } from "./tracing";
 
@@ -359,6 +359,12 @@ export const run = internalAction({
             factCorrections = checked.corrections;
             factCheckError = checked.error;
           }
+          // Safety net: any MUST-USE or USEFUL finding Gemini didn't use goes into current affairs.
+          const missedFindings =
+            useResearch && parsed.feedback && typeof parsed.feedback === "object"
+              ? addMissedFindings(parsed.feedback as Record<string, unknown>, research)
+              : [];
+          if (missedFindings.length) root.child("findings added by safety net", { type: "event", metadata: { ids: missedFindings } }).end({});
           await ctx.runMutation(internal.evaluations.complete, {
             evaluationId,
             evaluatorModel,
@@ -374,6 +380,7 @@ export const run = internalAction({
               format_problems: problems.length ? problems : undefined,
               fact_corrections: factCorrections,
               fact_check_error: factCheckError,
+              findings_added_by_code: missedFindings.length ? missedFindings : undefined,
               success: true,
             },
           });

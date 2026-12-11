@@ -11,6 +11,15 @@
 const str = { type: "string" };
 const strArray = { type: "array", items: str };
 
+const fixOptions = {
+  type: "array",
+  items: {
+    type: "object",
+    properties: { add: str, where: str, uses: strArray },
+    required: ["add", "where"],
+  },
+};
+
 const yourLine = {
   type: "object",
   properties: {
@@ -19,6 +28,7 @@ const yourLine = {
     evidence: { type: "string", enum: ["missing", "incomplete", "not needed"] },
     comment: str,
     fix: str,
+    options: fixOptions,
     margin_note: str,
   },
   required: ["you_wrote", "verdict", "evidence", "comment", "fix"],
@@ -32,6 +42,7 @@ const reviewItem = {
     severity: { type: "string", enum: ["critical", "high", "medium", "low"] },
     comment: str,
     fix: str,
+    options: fixOptions,
     your_lines: { type: "array", items: yourLine },
   },
   required: ["element", "status"],
@@ -198,6 +209,7 @@ export const EVALUATION_RESPONSE_SCHEMA = {
                   where: str,
                   how_to_link: str,
                   why: str,
+                  uses: strArray,
                 },
                 required: ["level", "development", "date", "where", "how_to_link", "why"],
               },

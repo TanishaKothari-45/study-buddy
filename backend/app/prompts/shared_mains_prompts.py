@@ -712,7 +712,16 @@ F. HOW TO WRITE
 - Plain, everyday English, as if talking to the student. No academic or examiner
   jargon; if a simpler word exists, use it. Spell out short forms.
 - Quotes are short and exact, as written on the page.
-- Every missing item and every listed line has one concrete fix.
+- Every missing item and every listed line has one concrete fix. You are not limited
+  to one suggestion: where more than one MUST-USE or USEFUL research finding, or
+  lasting reference, fits the point (even if the student used it partly or not at
+  all), you may add them in "options" so the student can choose. Each option is one
+  short line saying what to add and its source and year, plus where it goes: the
+  introduction, this point, a new point for a missing dimension, or the conclusion.
+  Use options only where they help; when one fix is enough, leave "options" empty.
+  Never invent an option, and never repeat the same option under two items.
+- The word-limit rule in D limits what the student should add to the answer, not
+  how many options you show.
 - A number only with its source and year, the same everywhere in the evaluation.
 
 **RULE 9 — MARK BOOSTERS (LASTING REFERENCES)**:
@@ -933,7 +942,8 @@ You MUST return ONLY a valid JSON object in the following structure:
           "date": "Month and year",
           "where": "Where it goes: '<Part> > <dimension>', or 'next to your line: \"<quote>\"'",
           "how_to_link": "One short plain line showing how this development supports the point it goes with (a short model sentence the student could write is fine)",
-          "why": "One plain line on what it adds to the answer"
+          "why": "One plain line on what it adds to the answer",
+          "uses": ["The research finding number(s) this item comes from, e.g. F2"]
         }}
       ],
       "more": [
@@ -973,6 +983,7 @@ You MUST return ONLY a valid JSON object in the following structure:
             "severity": "critical | high | medium | low (weak or missing only)",
             "comment": "Missing items only: one plain line on what is absent and why it costs marks",
             "fix": "Missing items only: what to add, naming specific evidence",
+            "options": [{{ "add": "Missing items only (Rule 8F): one short option with its source and year", "where": "introduction | this point | new point: <dimension> | conclusion", "uses": ["F1"] }}],
             "your_lines": [
               {{
                 "you_wrote": "Exact short quote of a student line that needs attention, copied character for character",
@@ -980,6 +991,7 @@ You MUST return ONLY a valid JSON object in the following structure:
                 "evidence": "missing | incomplete | not needed",
                 "comment": "One plain line",
                 "fix": "One concrete change",
+                "options": [{{ "add": "One short option with its source and year (Rule 8F)", "where": "introduction | this point | new point: <dimension> | conclusion", "uses": ["F1"] }}],
                 "margin_note": "2 to 5 plain words, like a teacher's note in the margin of a checked copy. Names the problem or the fix, never both"
               }}
             ]
