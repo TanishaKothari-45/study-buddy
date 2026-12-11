@@ -10,6 +10,8 @@ import { ToastProvider, useToast } from "@/components/ui/toast";
 import { setGlobalToastHandler as setAuthToastHandler } from "@/lib/authHandler";
 import { setGlobalToastHandler as setApiToastHandler } from "@/lib/apiClient";
 import { storeReturnUrl } from "@/lib/authHandler";
+import { ENABLED_FEATURES, homeRoute, isRouteDisabled } from "@/lib/features";
+import { ConvexClientProvider } from "@/components/providers/ConvexClientProvider";
 
 // Public routes that don't require authentication
 const PUBLIC_ROUTES = ["/login", "/signup", "/forgot-password", "/auth/callback"];
@@ -30,6 +32,23 @@ function ProtectedContent({ children }: { children: React.ReactNode }) {
             router.push("/login");
         }
     }, [user, isLoading, isPublicRoute, pathname, router]);
+
+    // Send users away from features that are not launched yet.
+    const routeDisabled = !isPublicRoute && isRouteDisabled(pathname);
+    React.useEffect(() => {
+        if (!isLoading && user && routeDisabled) router.replace(homeRoute());
+    }, [isLoading, user, routeDisabled, router]);
+
+    // Signed-in users have no reason to see the login or sign-up form.
+    const onAuthForm = pathname === "/login" || pathname === "/signup";
+    React.useEffect(() => {
+        if (!isLoading && user && onAuthForm) router.replace(homeRoute());
+    }, [isLoading, user, onAuthForm, router]);
+
+    // Login and sign-up pages don't need to wait for the auth check.
+    if (isPublicRoute) {
+        return <>{children}</>;
+    }
 
     // Show loading state while checking auth
     if (isLoading) {
@@ -55,6 +74,8 @@ function ProtectedContent({ children }: { children: React.ReactNode }) {
         );
     }
 
+    if (routeDisabled) return null;
+
     // Render public routes or authenticated content
     if (isPublicRoute) {
         return <>{children}</>;
@@ -63,7 +84,8 @@ function ProtectedContent({ children }: { children: React.ReactNode }) {
     // Render protected content with layout
     return (
         <div className="flex h-screen overflow-hidden bg-background">
-            <Sidebar />
+            {/* With one feature launched there is nothing to navigate to. */}
+            {ENABLED_FEATURES.size > 1 && <Sidebar />}
             <div className="flex-1 flex flex-col overflow-hidden">
                 <Header />
                 <main className="flex-1 overflow-y-auto">
@@ -93,8 +115,10 @@ function ClientWrapperContent({ children }: { children: React.ReactNode }) {
 
 export function ClientWrapper({ children }: { children: React.ReactNode }) {
     return (
-        <ToastProvider>
-            <ClientWrapperContent>{children}</ClientWrapperContent>
-        </ToastProvider>
+        <ConvexClientProvider>
+            <ToastProvider>
+                <ClientWrapperContent>{children}</ClientWrapperContent>
+            </ToastProvider>
+        </ConvexClientProvider>
     );
 }

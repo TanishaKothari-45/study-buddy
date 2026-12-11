@@ -20,12 +20,14 @@ import {
 import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { motion, AnimatePresence } from "framer-motion";
+import { isFeatureEnabled, homeRoute, type Feature } from "@/lib/features";
 
-const routes = [
+const allRoutes = [
     {
         label: "Dashboard",
         icon: LayoutDashboard,
         href: "/",
+        feature: "dashboard" as Feature,
         color: "text-sky-500",
     },
     // {
@@ -38,6 +40,7 @@ const routes = [
         label: "Evaluate Answer",
         icon: FileText,
         href: "/evaluate",
+        feature: "evaluation" as Feature,
         color: "text-pink-700",
     },
     // {
@@ -50,21 +53,26 @@ const routes = [
         label: "Chat / Q&A",
         icon: MessageSquare,
         href: "/chat",
+        feature: "chat" as Feature,
         color: "text-emerald-500",
     },
     {
         label: "Prelims Mock Test",
         icon: ClipboardList,
         href: "/mock-test",
+        feature: "prelims" as Feature,
         color: "text-blue-600",
     },
     {
         label: "Mains Answer",
         icon: PenTool,
         href: "/mains-answer",
+        feature: "mains" as Feature,
         color: "text-purple-600",
     },
 ];
+
+const routes = allRoutes.filter((route) => isFeatureEnabled(route.feature));
 
 export function Sidebar() {
     const pathname = usePathname();
@@ -75,6 +83,7 @@ export function Sidebar() {
     // Clear loading state when pathname changes (navigation complete)
     useEffect(() => {
         setNavigatingTo(null);
+        setIsOpen(false); // close the mobile menu after navigating
     }, [pathname]);
 
     return (
@@ -111,7 +120,7 @@ export function Sidebar() {
 
                         {/* Sidebar Header / Logo */}
                         <div className={cn("px-3 py-4 flex-1 transition-all duration-300", isCollapsed ? "items-center" : "")}>
-                            <Link href="/" className={cn("flex items-center mb-14 transition-all duration-300", isCollapsed ? "justify-center px-0" : "pl-3")}>
+                            <Link href={homeRoute()} className={cn("flex items-center mb-14 transition-all duration-300", isCollapsed ? "justify-center px-0" : "pl-3")}>
                                 <div className="relative w-8 h-8 flex-shrink-0">
                                     <div className="absolute inset-0 bg-gradient-to-r from-accent to-accent/60 rounded-lg animate-pulse" />
                                 </div>

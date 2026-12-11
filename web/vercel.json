@@ -1,8 +1,5 @@
 {
-    "crons": [
-        {
-            "path": "/api/cron/trigger-monthly-current-affairs",
-            "schedule": "30 5 17 * *"
-        }
-    ]
+    "$schema": "https://openapi.vercel.sh/vercel.json",
+    "framework": "nextjs",
+    "buildCommand": "npx convex codegen --typecheck disable && npx convex deploy --cmd 'npm run build'"
 }

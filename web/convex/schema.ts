@@ -1,0 +1,118 @@
+import { defineSchema, defineTable } from "convex/server";
+import { v } from "convex/values";
+
+export const evaluationStatus = v.union(
+  v.literal("queued"),
+  v.literal("processing"),
+  v.literal("completed"),
+  v.literal("failed"),
+  v.literal("cancelled"),
+);
+
+/** Where a running evaluation is, shown as the progress steps in the UI. */
+export const evaluationStage = v.union(
+  v.literal("uploading"),
+  v.literal("reading"),
+  v.literal("researching"),
+  v.literal("grading"),
+  v.literal("finalizing"),
+);
+
+export const gsPaper = v.union(v.literal("GS1"), v.literal("GS2"), v.literal("GS3"), v.literal("GS4"));
+
+/** Mains marks: 10 (150-word limit) or 15 (250-word limit). */
+export const marksValue = v.union(v.literal(10), v.literal(15));
+
+export default defineSchema({
+  // The app owns the users table. Convex Auth stores only the id that
+  // users.createUserPassword returns; the email lives in the username component.
+  users: defineTable({
+    createdAt: v.number(),
+    /** Short name shown in the profile chip instead of the email. */
+    username: v.optional(v.string()),
+  }),
+
+  /** A sheet with several answers. Gemini finds each question, then every
+   *  answer becomes its own evaluation (same pipeline as a single answer). */
+  batches: defineTable({
+    userId: v.id("users"),
+    status: v.union(v.literal("detecting"), v.literal("evaluating"), v.literal("failed"), v.literal("cancelled")),
+    files: v.array(
+      v.object({
+        storageId: v.id("_storage"),
+        name: v.string(),
+        contentType: v.string(),
+        size: v.number(),
+      }),
+    ),
+    answers: v.optional(
+      v.array(
+        v.object({
+          questionNumber: v.number(),
+          question: v.string(),
+          marks: v.optional(v.number()),
+          startPage: v.number(),
+          endPage: v.number(),
+          evaluationId: v.optional(v.id("evaluations")),
+        }),
+      ),
+    ),
+    error: v.optional(v.string()),
+    gsPaper: v.optional(v.union(v.literal("GS1"), v.literal("GS2"), v.literal("GS3"), v.literal("GS4"))),
+    /** Marks used for answers whose marks can't be read from the sheet. */
+    defaultMarks: v.optional(v.union(v.literal(10), v.literal(15))),
+    createdAt: v.number(),
+  })
+    .index("by_user", ["userId", "createdAt"])
+    .index("by_status", ["status"]),
+
+  evaluations: defineTable({
+    userId: v.id("users"),
+    mode: v.literal("single"),
+    /** Set when this answer came from a multi-answer sheet. */
+    batchId: v.optional(v.id("batches")),
+    questionNumber: v.optional(v.number()),
+    /** GS paper the student picked, if any. Narrows the syllabus classification. */
+    gsPaper: v.optional(v.union(v.literal("GS1"), v.literal("GS2"), v.literal("GS3"), v.literal("GS4"))),
+    /** Marks the student picked (or the sheet default / detected marks in a batch). 10 = 150 words, 15 = 250. */
+    marks: v.optional(v.union(v.literal(10), v.literal(15))),
+    status: evaluationStatus,
+    stage: v.optional(evaluationStage),
+    /** The question the student typed, if any. Otherwise Gemini reads it from the files. */
+    providedQuestion: v.optional(v.string()),
+    files: v.array(
+      v.object({
+        storageId: v.id("_storage"),
+        name: v.string(),
+        contentType: v.string(),
+        size: v.number(),
+      }),
+    ),
+    /** Same shape the FastAPI backend returned, so the result card is unchanged. */
+    result: v.optional(v.any()),
+    error: v.optional(v.string()),
+    /** Which Gemini model wrote the evaluation. */
+    evaluatorModel: v.optional(v.string()),
+    /** Claude's review of Gemini's evaluation (the "judge"). */
+    judgeStatus: v.optional(
+      v.union(v.literal("pending"), v.literal("running"), v.literal("completed"), v.literal("failed"), v.literal("skipped")),
+    ),
+    judgeModel: v.optional(v.string()),
+    judge: v.optional(v.any()),
+    judgeError: v.optional(v.string()),
+    judgeUsage: v.optional(v.object({ inputTokens: v.number(), outputTokens: v.number() })),
+    /** When Claude's review was last queued; the watchdog uses it. */
+    judgeStartedAt: v.optional(v.number()),
+    // Current-affairs research done before grading (see convex/research.ts).
+    research: v.optional(v.any()),
+    createdAt: v.number(),
+    /** Set when an existing evaluation is queued again (e.g. new marks in a batch). */
+    queuedAt: v.optional(v.number()),
+    startedAt: v.optional(v.number()),
+    completedAt: v.optional(v.number()),
+  })
+    .index("by_user", ["userId", "createdAt"])
+    .index("by_user_status", ["userId", "status"])
+    .index("by_status", ["status"])
+    .index("by_judge_status", ["judgeStatus"]),
+});

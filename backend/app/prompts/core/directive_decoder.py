@@ -26,4 +26,15 @@ Directive → expected examiner approach (mandatory alignment):
 - Identify = list key features or elements and indicate their relevance briefly.
 - State = specify key facts or points concisely without elaboration.
 - Summarise = present a brief, concise synthesis of main points only.
+- Account for = give the reasons WHY something happens or exists; describing the situation is not enough. (Not the same as "Give an account of".)
+- Suggest / Suggest measures = propose concrete, workable steps; each says what is done, by whom, and which problem it fixes.
+- Comment = give a reasoned opinion on the statement, backed by evidence.
+- Justify = give reasons and evidence that support the statement.
+- Highlight / Bring out = make the key points stand out clearly, with brief explanation.
+- Illustrate = explain using examples, cases or diagrams.
+- Trace = follow the development step by step over time.
+- Enumerate = list the points briefly, in order.
+- Analyse critically = analyse + weigh strengths and weaknesses + arrive at a judgement.
+- Do you agree / Agree or disagree = take a clear position, argue it, address the other side, and conclude.
+- Why / How (no directive word) = "why" means explain causes; "how" means explain the process or mechanism.
 """

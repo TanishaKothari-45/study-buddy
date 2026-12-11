@@ -1,0 +1,1154 @@
+"use client";
+
+import { ReactNode, useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
+import {
+    AlertTriangle,
+    BookOpenCheck,
+    CheckCircle2,
+    CircleAlert,
+    CircleX,
+    ImageIcon,
+    PenLine,
+    ListChecks,
+    ChevronDown,
+    Compass,
+    Lightbulb,
+    MessageSquareQuote,
+    Newspaper,
+    Sparkles,
+    Target,
+    ThumbsUp,
+} from "lucide-react";
+import { cn } from "@/lib/utils";
+import { blueprintLines } from "@/lib/blueprintLines";
+import { CountUp, Highlight, ScoreRing } from "@/components/evaluate/motion";
+
+/* The result shape comes from the evaluator (see convex/evaluation/prompts.ts).
+   The model can leave fields out, so everything here is read defensively. */
+type AnyRecord = Record<string, any>;
+
+const asArray = <T,>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
+const asText = (v: unknown): string => (typeof v === "string" ? v : "");
+
+// Same cleanup the old result card did for blueprint text.
+function formatBlueprintText(text: string): string {
+    if (!text) return text;
+    return text
+        .replace(/(\d+)\.\s*\n\s*\*\*/g, "$1. **")
+        .replace(/\*\*([^*:]+?):\s*\n\s*\*\*/g, "**$1:**")
+        .replace(/\*\*\s*\n\s*\*\*/g, "**")
+        .replace(/\*\*/g, "")
+        .replace(/\n{3,}/g, "\n\n")
+        .trim();
+}
+
+// Shows each blueprint line with its label ("Start with:", "Part 1 – …:",
+// a dimension name) in bold. "Dimension (X):" is shortened to "X".
+function BlueprintLines({ text }: { text: string }) {
+    const lines = blueprintLines(text);
+    return (
+        <div className="space-y-1.5 text-sm leading-relaxed text-ev-muted">
+            {lines.map((l, i) =>
+                l.kind === "part" ? (
+                    <p key={i} className={cn("font-semibold italic text-ev-text", i > 0 && "pt-4")}>
+                        {l.label}
+                    </p>
+                ) : l.kind === "label" ? (
+                    <p key={i}>
+                        <span className="font-semibold text-ev-text">{l.label}:</span>
+                        {l.text ? <> {l.text}</> : null}
+                    </p>
+                ) : (
+                    <p key={i}>{l.text}</p>
+                ),
+            )}
+        </div>
+    );
+}
+
+const item = {
+    hidden: { opacity: 0, y: 14 },
+    show: { opacity: 1, y: 0, transition: { duration: 0.35, ease: "easeOut" as const } },
+};
+
+/* ── Building blocks ──────────────────────────────────────────── */
+
+const chipPop = {
+    hidden: { opacity: 0, scale: 0.6 },
+    show: { opacity: 1, scale: 1, transition: { type: "spring" as const, stiffness: 420, damping: 18 } },
+};
+
+function Chip({ children, tone = "neutral" }: { children: ReactNode; tone?: "neutral" | "accent" }) {
+    return (
+        <motion.span
+            variants={chipPop}
+            className={cn(
+                "inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium",
+                tone === "accent"
+                    ? "bg-ev-accent/10 text-ev-accent ring-1 ring-ev-accent/20"
+                    : "bg-ev-subtle text-ev-muted ring-1 ring-ev-border",
+            )}
+        >
+            {children}
+        </motion.span>
+    );
+}
+
+function Stat({ value, label, tone }: { value: number; label: string; tone: "success" | "danger" | "warning" }) {
+    const toneClass = {
+        success: "text-ev-success bg-ev-success/10",
+        danger: "text-ev-danger bg-ev-danger/10",
+        warning: "text-ev-warning bg-ev-warning/10",
+    }[tone];
+    return (
+        <div className={cn("rounded-xl px-3 py-2.5 sm:px-4 sm:py-3", toneClass)}>
+            <p className="text-2xl font-semibold tabular-nums">
+                <CountUp value={value} />
+            </p>
+            <p className="text-[11px] font-medium leading-tight opacity-80 sm:text-xs">{label}</p>
+        </div>
+    );
+}
+
+/* Each section keeps one colour so students learn where things are:
+   red = gaps and fact errors, amber = directive, purple = current affairs,
+   green = the ideal answer, blue = maps and presentation. */
+type Tone = "accent" | "danger" | "warning" | "success" | "info" | "plum";
+const TONE_ICON: Record<Tone, string> = {
+    accent: "bg-ev-accent/10 text-ev-accent",
+    danger: "bg-ev-danger/10 text-ev-danger",
+    warning: "bg-ev-warning/10 text-ev-warning",
+    success: "bg-ev-success/10 text-ev-success",
+    info: "bg-ev-info/10 text-ev-info",
+    plum: "bg-ev-plum/10 text-ev-plum",
+};
+
+function Section({
+    icon: Icon,
+    title,
+    subtitle,
+    count,
+    tone = "accent",
+    defaultOpen = true,
+    children,
+}: {
+    icon: typeof Target;
+    title: string;
+    subtitle?: string;
+    count?: number;
+    tone?: Tone;
+    defaultOpen?: boolean;
+    children: ReactNode;
+}) {
+    const [open, setOpen] = useState(defaultOpen);
+    return (
+        <motion.section
+            variants={item}
+            initial="hidden"
+            whileInView="show"
+            viewport={{ once: true, amount: 0.15 }}
+            className="overflow-hidden rounded-2xl border border-ev-border bg-ev-surface shadow-sm"
+        >
+            <button
+                type="button"
+                onClick={() => setOpen((o) => !o)}
+                aria-expanded={open}
+                className="flex min-h-[56px] w-full items-center gap-3 px-4 py-3.5 text-left sm:px-5 sm:py-4 transition-colors hover:bg-ev-subtle/60"
+            >
+                <span className={cn("flex h-8 w-8 shrink-0 items-center justify-center rounded-lg", TONE_ICON[tone])}>
+                    <Icon className="h-4 w-4" />
+                </span>
+                <span className="min-w-0 flex-1">
+                    <span className="flex items-center gap-2 text-sm font-semibold text-ev-text">
+                        {title}
+                        {typeof count === "number" && count > 0 && (
+                            <span className="rounded-full bg-ev-subtle px-2 py-0.5 text-xs font-medium text-ev-muted">{count}</span>
+                        )}
+                    </span>
+                    {subtitle && <span className="block text-xs text-ev-muted">{subtitle}</span>}
+                </span>
+                <motion.span animate={{ rotate: open ? 180 : 0 }} transition={{ duration: 0.2 }}>
+                    <ChevronDown className="h-4 w-4 text-ev-muted" />
+                </motion.span>
+            </button>
+            <AnimatePresence initial={false}>
+                {open && (
+                    <motion.div
+                        key="content"
+                        initial={{ height: 0, opacity: 0 }}
+                        animate={{ height: "auto", opacity: 1 }}
+                        exit={{ height: 0, opacity: 0 }}
+                        transition={{ duration: 0.25, ease: "easeInOut" }}
+                    >
+                        <div className="border-t border-ev-border px-4 py-4 text-sm sm:px-5 sm:py-5 leading-relaxed text-ev-text">{children}</div>
+                    </motion.div>
+                )}
+            </AnimatePresence>
+        </motion.section>
+    );
+}
+
+function BulletList({ items, marker = "accent" }: { items: string[]; marker?: "accent" | "success" | "danger" }) {
+    const dot = { accent: "bg-ev-accent", success: "bg-ev-success", danger: "bg-ev-danger" }[marker];
+    return (
+        <div role="list" className="space-y-2 text-sm">
+            {items.map((t, i) => (
+                <div role="listitem" key={i} className="flex gap-2.5">
+                    <span className={cn("mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full", dot)} />
+                    <span className="text-ev-text/90">{t}</span>
+                </div>
+            ))}
+        </div>
+    );
+}
+
+const SEVERITY_STYLE: Record<string, { label: string; bar: string; badge: string }> = {
+    high: { label: "High", bar: "bg-ev-danger", badge: "bg-ev-danger/10 text-ev-danger" },
+    medium: { label: "Medium", bar: "bg-ev-warning", badge: "bg-ev-warning/10 text-ev-warning" },
+    low: { label: "Low", bar: "bg-ev-info", badge: "bg-ev-info/10 text-ev-info" },
+};
+
+
+/* ── "Your answer vs the ideal": the merged review ─────────────── */
+
+const STATUS_STYLE: Record<string, { icon: typeof Target; color: string; label: string }> = {
+    covered: { icon: CheckCircle2, color: "text-ev-success", label: "Covered" },
+    weak: { icon: CircleAlert, color: "text-ev-warning", label: "Weak" },
+    missing: { icon: CircleX, color: "text-ev-danger", label: "Missing" },
+};
+
+function SeverityTag({ severity }: { severity?: string }) {
+    if (!severity) return null;
+    if (severity === "critical") {
+        return <span className="rounded-full bg-ev-danger px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-white">Critical</span>;
+    }
+    const style = SEVERITY_STYLE[severity];
+    if (!style) return null;
+    return <span className={cn("rounded-full px-2 py-0.5 text-[11px] font-semibold", style.badge)}>{style.label}</span>;
+}
+
+const VERDICT_STYLE: Record<string, string> = {
+    weak: "bg-ev-warning/10 text-ev-warning",
+    "off-topic": "bg-ev-subtle text-ev-muted",
+    "wrong fact": "bg-ev-danger/10 text-ev-danger",
+};
+
+// Highlighter colour for a quoted line, by what is wrong with it.
+const HL_COLOR: Record<string, string> = {
+    weak: "hsl(var(--warning) / 0.22)",
+    "wrong fact": "hsl(var(--danger) / 0.2)",
+    "off-topic": "hsl(var(--text-muted) / 0.18)",
+};
+
+function YourLine({ line }: { line: AnyRecord }) {
+    const evidence = asText(line.evidence);
+    return (
+        <div className="space-y-1 rounded-lg bg-ev-subtle p-3 text-sm">
+            <div className="flex flex-wrap items-center gap-1.5">
+                {asText(line.verdict) && (
+                    <span className={cn("rounded-full px-2 py-0.5 text-[11px] font-semibold capitalize", VERDICT_STYLE[line.verdict] ?? "bg-ev-subtle text-ev-muted")}>
+                        {line.verdict}
+                    </span>
+                )}
+                {evidence && evidence !== "not needed" && (
+                    <span className="rounded-full bg-ev-info/10 px-2 py-0.5 text-[11px] font-semibold text-ev-info">Evidence {evidence}</span>
+                )}
+            </div>
+            {asText(line.you_wrote) && (
+                <p className="text-ev-muted">
+                    <span className="font-medium">You wrote: </span>
+                    <span className="italic text-ev-text/90">
+                        “<Highlight color={HL_COLOR[asText(line.verdict)] ?? "hsl(var(--warning) / 0.22)"}>{line.you_wrote}</Highlight>”
+                    </span>
+                </p>
+            )}
+            {asText(line.comment) && <p className="text-ev-text/90">{line.comment}</p>}
+            {asText(line.fix) && (
+                <p className="text-ev-text/90">
+                    <span className="font-semibold text-ev-success">Fix: </span>
+                    {line.fix}
+                </p>
+            )}
+        </div>
+    );
+}
+
+function ReviewItem({ it, isTop }: { it: AnyRecord; isTop: boolean }) {
+    const st = STATUS_STYLE[String(it.status)] ?? STATUS_STYLE.weak;
+    const Icon = st.icon;
+    const covered = it.status === "covered";
+    const lines = asArray<AnyRecord>(it.your_lines);
+    return (
+        <div className={cn("flex gap-3", covered ? "py-2" : "py-3")}>
+            <Icon className={cn("mt-0.5 h-5 w-5 shrink-0", st.color)} aria-label={st.label} />
+            <div className="min-w-0 flex-1 space-y-1.5">
+                <div className="flex flex-wrap items-center gap-2">
+                    <p className={cn("font-semibold", covered ? "text-ev-muted" : "text-ev-text")}>{asText(it.element) || st.label}</p>
+                    {!covered && <SeverityTag severity={asText(it.severity)} />}
+                    {isTop && (
+                        <span className="rounded-full bg-ev-accent/15 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-ev-accent">Top fix</span>
+                    )}
+                </div>
+                {/* With the student's lines listed, the comment and fix live on those lines only. */}
+                {!covered && lines.length === 0 && asText(it.comment) && <p className="text-sm text-ev-text/90">{it.comment}</p>}
+                {!covered && lines.length === 0 && asText(it.fix) && (
+                    <p className="text-sm text-ev-text/90">
+                        <span className="font-semibold text-ev-success">Fix: </span>
+                        {it.fix}
+                    </p>
+                )}
+                {lines.length > 0 && (
+                    <div className="space-y-2 pt-1">
+                        {lines.map((l, i) => (
+                            <YourLine key={i} line={l} />
+                        ))}
+                    </div>
+                )}
+            </div>
+        </div>
+    );
+}
+
+function GroupSummary({ text }: { text: string }) {
+    const lines = text.split("\n").map((l) => l.trim()).filter(Boolean);
+    return (
+        <div className="mt-1 space-y-1 text-sm text-ev-muted">
+            {lines.map((l, i) => {
+                const m = l.match(/^(Evidence)\s*:\s*(.*)$/i);
+                return m ? (
+                    <p key={i}>
+                        <span className="font-semibold text-ev-text">Evidence:</span> {m[2]}
+                    </p>
+                ) : (
+                    <p key={i}>{l}</p>
+                );
+            })}
+        </div>
+    );
+}
+
+function AnswerVsIdeal({ groups, top }: { groups: AnyRecord[]; top: Set<AnyRecord> }) {
+    return (
+        <div className="space-y-6">
+            {groups.map((g, gi) => (
+                <div key={gi}>
+                    <h4 className="text-sm font-semibold italic text-ev-text">{asText(g.group) || `Part ${gi + 1}`}</h4>
+                    {asText(g.summary) && <GroupSummary text={g.summary} />}
+                    <div className="mt-1 divide-y divide-ev-border">
+                        {asArray<AnyRecord>(g.items).map((it, i) => (
+                            <ReviewItem key={i} it={it} isTop={top.has(it)} />
+                        ))}
+                    </div>
+                </div>
+            ))}
+        </div>
+    );
+}
+
+const DREW_STYLE: Record<string, string> = {
+    good: "bg-ev-success/10 text-ev-success",
+    "partly useful": "bg-ev-warning/10 text-ev-warning",
+    "not relevant": "bg-ev-danger/10 text-ev-danger",
+};
+
+function YouDrew({ d }: { d: AnyRecord }) {
+    const verdict = asText(d.verdict);
+    return (
+        <div className="space-y-1.5 rounded-lg border border-ev-border p-3">
+            <p className="flex flex-wrap items-center gap-2">
+                <span className="font-semibold text-ev-text">You drew</span>
+                {verdict && verdict !== "none" && (
+                    <span className={cn("rounded-full px-2 py-0.5 text-[11px] font-semibold capitalize", DREW_STYLE[verdict] ?? "bg-ev-subtle text-ev-muted")}>
+                        {verdict}
+                    </span>
+                )}
+            </p>
+            {asText(d.what) && <p>{d.what}</p>}
+            {asText(d.worked) && (
+                <p>
+                    <span className="font-semibold text-ev-success">✓ Worked: </span>
+                    {d.worked}
+                </p>
+            )}
+            {asText(d.improve) && (
+                <p>
+                    <span className="font-semibold text-ev-accent">↑ Draw it better: </span>
+                    {d.improve}
+                </p>
+            )}
+        </div>
+    );
+}
+
+function VisualFeedback({ value }: { value: unknown }) {
+    if (typeof value === "string") return <p className="whitespace-pre-line text-ev-text/90">{value}</p>;
+    const v = (value ?? {}) as AnyRecord;
+    const adds = asArray<AnyRecord>(v.could_add);
+    return (
+        <div className="space-y-2 text-sm text-ev-text/90">
+            {asText(v.needed) && (
+                <p>
+                    <span className="font-semibold text-ev-text">Needed:</span> <span className="capitalize">{v.needed}</span>
+                </p>
+            )}
+            {asText(v.you_drew) && (
+                <p>
+                    <span className="font-semibold text-ev-text">You drew:</span> {v.you_drew}
+                </p>
+            )}
+            {v.you_drew && typeof v.you_drew === "object" && <YouDrew d={v.you_drew as AnyRecord} />}
+            {adds.map((a, i) => (
+                <div key={i} className="rounded-lg bg-ev-subtle p-3">
+                    <p>
+                        <span className="font-semibold text-ev-text">Could add{asText(a.visual) ? ` (${asText(a.visual)})` : ""}:</span> {asText(a.what)}
+                    </p>
+                    {asText(a.where) && (
+                        <p className="mt-1 text-ev-muted">
+                            <span className="font-semibold">Where:</span> {a.where}
+                        </p>
+                    )}
+                    {asText(a.why_it_helps) && (
+                        <p className="mt-1 text-ev-muted">
+                            <span className="font-semibold">Why it helps:</span> {a.why_it_helps}
+                        </p>
+                    )}
+                </div>
+            ))}
+        </div>
+    );
+}
+
+const SEVERITY_RANK: Record<string, number> = { critical: 0, high: 1, medium: 2, low: 3 };
+
+/** The few points that matter most: critical first, then high. Marked "Top fix" in the review. */
+const CHECK_STYLE: Record<string, { mark: string; label: string; cls: string }> = {
+    correct: { mark: "✓", label: "Correct", cls: "bg-ev-success/10 text-ev-success" },
+    outdated: { mark: "!", label: "Outdated", cls: "bg-ev-warning/10 text-ev-warning" },
+    wrong: { mark: "✗", label: "Wrong", cls: "bg-ev-danger/10 text-ev-danger" },
+};
+
+function LevelChip({ level }: { level: string }) {
+    const must = level.toLowerCase().startsWith("must");
+    return (
+        <span
+            className={cn(
+                "shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide",
+                must ? "bg-ev-danger/10 text-ev-danger" : "bg-ev-accent/10 text-ev-accent",
+            )}
+        >
+            {must ? "Must have" : "Good to have"}
+        </span>
+    );
+}
+
+/** Current affairs: relevance, facts used (checked), what to add with where and how to link, and optional extras. */
+function CurrentAffairs({ ca }: { ca: AnyRecord }) {
+    const [showMore, setShowMore] = useState(false);
+    const relevance = asText(ca.relevance) || asText(ca.relevance_expected);
+    const used = asArray<AnyRecord | string>(ca.you_used);
+    const add = asArray<AnyRecord>(ca.add);
+    const more = asArray<AnyRecord>(ca.more);
+    const isNew = Array.isArray(ca.you_used) || Array.isArray(ca.add);
+    const relTone =
+        relevance === "must have" || relevance === "yes"
+            ? "bg-ev-danger/10 text-ev-danger"
+            : relevance === "good to have" || relevance === "partial"
+              ? "bg-ev-warning/10 text-ev-warning"
+              : "bg-ev-subtle text-ev-muted";
+
+    return (
+        <div className="space-y-5">
+            {relevance && (
+                <p className="flex items-center gap-2">
+                    <span className="text-ev-muted">Relevance for this question:</span>
+                    <span className={cn("rounded-full px-2.5 py-0.5 text-xs font-semibold capitalize", relTone)}>{relevance}</span>
+                </p>
+            )}
+
+            {isNew ? (
+                <>
+                    {used.length > 0 && (
+                        <div>
+                            <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-ev-muted">You used</p>
+                            <ul className="space-y-2">
+                                {used.map((u, i) => {
+                                    const item = typeof u === "string" ? { you_wrote: u } : u;
+                                    const st = CHECK_STYLE[asText(item.check)];
+                                    return (
+                                        <li key={i} className="flex items-start gap-2">
+                                            <span
+                                                className={cn(
+                                                    "mt-0.5 shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold",
+                                                    st ? st.cls : "bg-ev-subtle text-ev-muted",
+                                                )}
+                                            >
+                                                {st ? `${st.mark} ${st.label}` : "Not checked"}
+                                            </span>
+                                            <span>
+                                                <span className="italic text-ev-text">“{asText(item.you_wrote)}”</span>
+                                                {asText(item.note) && <span className="block text-ev-muted">{item.note}</span>}
+                                            </span>
+                                        </li>
+                                    );
+                                })}
+                            </ul>
+                        </div>
+                    )}
+
+                    {add.length > 0 && (
+                        <div>
+                            <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-ev-accent">Add to your answer</p>
+                            <ul className="space-y-3">
+                                {add.map((a, i) => (
+                                    <li key={i} className="rounded-lg border border-ev-border p-3">
+                                        <div className="flex flex-wrap items-start gap-2">
+                                            <LevelChip level={asText(a.level)} />
+                                            <p className="font-medium text-ev-text">
+                                                {asText(a.development)}
+                                                {asText(a.date) && <span className="font-normal text-ev-muted"> · {a.date}</span>}
+                                            </p>
+                                        </div>
+                                        <dl className="mt-2 space-y-1 text-sm">
+                                            {asText(a.where) && (
+                                                <div>
+                                                    <dt className="inline font-semibold text-ev-muted">Where: </dt>
+                                                    <dd className="inline text-ev-text/90">{a.where}</dd>
+                                                </div>
+                                            )}
+                                            {asText(a.how_to_link) && (
+                                                <div className="rounded-md bg-ev-accent/10 px-2 py-1.5">
+                                                    <dt className="inline font-semibold text-ev-accent">How to link: </dt>
+                                                    <dd className="inline text-ev-text">{a.how_to_link}</dd>
+                                                </div>
+                                            )}
+                                            {asText(a.why) && (
+                                                <div>
+                                                    <dt className="inline font-semibold text-ev-muted">Adds: </dt>
+                                                    <dd className="inline text-ev-text/90">{a.why}</dd>
+                                                </div>
+                                            )}
+                                        </dl>
+                                    </li>
+                                ))}
+                            </ul>
+                        </div>
+                    )}
+
+                    {more.length > 0 && (
+                        <div>
+                            <button
+                                type="button"
+                                onClick={() => setShowMore((v) => !v)}
+                                className="flex items-center gap-1 text-xs font-semibold uppercase tracking-wide text-ev-muted hover:text-ev-text"
+                            >
+                                <ChevronDown className={cn("h-4 w-4 transition-transform", showMore ? "" : "-rotate-90")} />
+                                More recent developments ({more.length})
+                            </button>
+                            {showMore && (
+                                <ul className="mt-2 space-y-2 pl-5">
+                                    {more.map((m, i) => (
+                                        <li key={i} className="list-disc text-ev-text/90">
+                                            {asText(m.development)}
+                                            {asText(m.date) && <span className="text-ev-muted"> · {m.date}</span>}
+                                            {asText(m.where) && <span className="block text-sm text-ev-muted">Where: {m.where}</span>}
+                                        </li>
+                                    ))}
+                                </ul>
+                            )}
+                        </div>
+                    )}
+
+                    {used.length === 0 && add.length === 0 && more.length === 0 && (
+                        <p className="text-ev-muted">Nothing to add on current affairs for this question.</p>
+                    )}
+                </>
+            ) : (
+                /* Older evaluations */
+                <>
+                    {asArray<string>(ca.used_contemporary_references).length > 0 && (
+                        <div>
+                            <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-ev-muted">You used</p>
+                            <BulletList items={asArray<string>(ca.used_contemporary_references)} marker="success" />
+                        </div>
+                    )}
+                    {asArray<string>(ca.critical_misses).length > 0 && (
+                        <div>
+                            <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-ev-danger">Missed</p>
+                            <BulletList items={asArray<string>(ca.critical_misses)} marker="danger" />
+                        </div>
+                    )}
+                    {asText(ca.examiner_impact) && (
+                        <p className="border-l-2 border-ev-border pl-3 italic text-ev-muted">{ca.examiner_impact}</p>
+                    )}
+                    {asArray<string>(ca.how_to_fix).length > 0 && (
+                        <div className="rounded-lg bg-ev-accent/10 p-3">
+                            <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-ev-accent">How to link current affairs</p>
+                            <BulletList items={asArray<string>(ca.how_to_fix)} />
+                        </div>
+                    )}
+                </>
+            )}
+        </div>
+    );
+}
+
+/** Label for each block of the verdict card. */
+function VerdictLabel({ icon: Icon, tone, children }: { icon: typeof ThumbsUp; tone: string; children: ReactNode }) {
+    return (
+        <p className={cn("mb-2 flex items-center gap-2 text-sm font-bold", tone)}>
+            <Icon className="h-4 w-4" /> {children}
+        </p>
+    );
+}
+
+/** Examiner's verdict: top line, score band, diagnosis, what worked, work on, mark boosters. */
+function VerdictCard({ verdict, strengths }: { verdict: AnyRecord; strengths: string[] }) {
+    const score: AnyRecord = verdict.score ?? {};
+    const hasScore = typeof score.from === "number" && typeof score.to === "number";
+    const workOn = asArray<string>(verdict.work_on);
+    const boosters = asArray<AnyRecord>(verdict.mark_boosters);
+    return (
+        <div className="rounded-2xl border border-ev-border bg-ev-surface p-4 shadow-sm sm:p-6">
+            <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-ev-muted">
+                <MessageSquareQuote className="h-4 w-4 text-ev-accent" /> Examiner&apos;s verdict
+            </p>
+            {/* Top line and score side by side */}
+            <div className="mt-3 flex items-start gap-4">
+                <div className="min-w-0 flex-1">
+                    <p className="text-base font-bold leading-snug text-ev-text sm:text-lg">{verdict.top_line}</p>
+                    {asText(score.why) && <p className="mt-1 text-sm text-ev-muted">{score.why}</p>}
+                </div>
+                {hasScore && (
+                    <div className="flex shrink-0 flex-col items-center gap-1">
+                        <ScoreRing from={score.from} to={score.to} outOf={typeof score.out_of === "number" ? score.out_of : 10} />
+                        <p className="text-[11px] font-medium uppercase tracking-wide text-ev-muted">Likely score</p>
+                    </div>
+                )}
+            </div>
+            {asText(verdict.diagnosis) && <p className="mt-3 text-[15px] leading-relaxed text-ev-text/90">{verdict.diagnosis}</p>}
+
+            <div className="mt-5 space-y-5 border-t border-ev-border pt-5">
+                {strengths.length > 0 && (
+                    <div>
+                        <VerdictLabel icon={ThumbsUp} tone="text-ev-success">What worked</VerdictLabel>
+                        <BulletList items={strengths} marker="success" />
+                    </div>
+                )}
+                {workOn.length > 0 && (
+                    <div>
+                        <VerdictLabel icon={Target} tone="text-ev-danger">Work on</VerdictLabel>
+                        <ol className="space-y-2.5">
+                            {workOn.map((w, i) => (
+                                <li key={i} className="flex gap-3 text-sm leading-relaxed text-ev-text">
+                                    <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-ev-danger/10 text-[11px] font-bold text-ev-danger">
+                                        {i + 1}
+                                    </span>
+                                    <span>{w}</span>
+                                </li>
+                            ))}
+                        </ol>
+                    </div>
+                )}
+                {boosters.length > 0 && (
+                    <div>
+                        <VerdictLabel icon={Sparkles} tone="text-ev-accent">Mark boosters</VerdictLabel>
+                        <ul className="space-y-3">
+                            {boosters.map((b, i) => (
+                                <li key={i} className="rounded-lg bg-ev-subtle p-3 text-sm leading-relaxed">
+                                    <p className="font-semibold text-ev-text">{asText(b.add)}</p>
+                                    {asText(b.where) && (
+                                        <p className="mt-1 text-ev-text/90">
+                                            <span className="font-semibold text-ev-muted">Where: </span>
+                                            {b.where}
+                                        </p>
+                                    )}
+                                    {asText(b.why_it_helps) && (
+                                        <p className="mt-0.5 text-ev-text/90">
+                                            <span className="font-semibold text-ev-muted">Why it helps: </span>
+                                            {b.why_it_helps}
+                                        </p>
+                                    )}
+                                </li>
+                            ))}
+                        </ul>
+                        <p className="mt-2 text-xs text-ev-muted">Recent developments are in the Current affairs section below.</p>
+                    </div>
+                )}
+            </div>
+        </div>
+    );
+}
+
+/** Turns a syllabus key such as "Physical_Geography" into "Physical geography". */
+function prettyLabel(value: unknown): string {
+    const t = String(value ?? "").replace(/_/g, " ").trim();
+    return t ? t.charAt(0).toUpperCase() + t.slice(1).toLowerCase() : t;
+}
+
+/** Quick view: the top fixes from the review, with one button to open everything. */
+function TopFixesCard({ items, onShowAll }: { items: AnyRecord[]; onShowAll: () => void }) {
+    return (
+        <div className="rounded-2xl border border-ev-border bg-ev-surface p-4 shadow-sm sm:p-6">
+            {items.length > 0 && (
+                <>
+                    <VerdictLabel icon={Target} tone="text-ev-danger">Top fixes from the full review</VerdictLabel>
+                    <ul className="space-y-3">
+                        {items.map((it, i) => {
+                            const line = asArray<AnyRecord>(it.your_lines)[0];
+                            const fix = asText(it.fix) || asText(line?.fix);
+                            return (
+                                <li key={i} className="rounded-lg bg-ev-subtle p-3 text-sm leading-relaxed">
+                                    <div className="mb-1 flex flex-wrap items-center gap-2">
+                                        <SeverityTag severity={asText(it.severity)} />
+                                        <span className="font-semibold text-ev-text">{asText(it.element)}</span>
+                                    </div>
+                                    {line && asText(line.you_wrote) && <p className="italic text-ev-muted">“{line.you_wrote}”</p>}
+                                    {fix && (
+                                        <p className="mt-1 text-ev-text/90">
+                                            <span className="font-semibold text-ev-success">Fix: </span>
+                                            {fix}
+                                        </p>
+                                    )}
+                                </li>
+                            );
+                        })}
+                    </ul>
+                </>
+            )}
+            <button
+                type="button"
+                onClick={onShowAll}
+                className={cn(
+                    "w-full rounded-xl bg-ev-accent px-4 py-3 text-sm font-semibold text-white transition-colors hover:bg-ev-accent-hover",
+                    items.length > 0 && "mt-4",
+                )}
+            >
+                See the full review
+            </button>
+            <p className="mt-2 text-center text-xs text-ev-muted">
+                Part-by-part review, fact check, diagrams, presentation, directive, current affairs and the ideal structure
+            </p>
+        </div>
+    );
+}
+
+function topFixes(groups: AnyRecord[], n = 3): Set<AnyRecord> {
+    return new Set(
+        groups
+            .flatMap((g) => asArray<AnyRecord>(g.items))
+            .filter((it) => it.status !== "covered" && (it.severity === "critical" || it.severity === "high"))
+            .sort((a, b) => (SEVERITY_RANK[a.severity] ?? 9) - (SEVERITY_RANK[b.severity] ?? 9))
+            .slice(0, n),
+    );
+}
+
+/* ── The report ───────────────────────────────────────────────── */
+
+export function EvaluationReport({ result }: { result: AnyRecord }) {
+    const fb: AnyRecord = result.feedback ?? {};
+    const id: AnyRecord = result.paper_and_subject_identification ?? {};
+    const blueprint: AnyRecord = fb.examiner_expectation_blueprint ?? {};
+    const structure: AnyRecord = blueprint.ideal_logical_structure ?? {};
+    const sections: AnyRecord = fb.section_wise_assessment ?? {};
+    const directive: AnyRecord | null = fb.directive_alignment ?? null;
+    const ca: AnyRecord | null = fb.current_affairs_feedback ?? null;
+
+    const strengths = asArray<string>(fb.strengths);
+    const verdict: AnyRecord | null = fb.verdict && typeof fb.verdict === "object" && asText(fb.verdict.top_line) ? fb.verdict : null;
+    const gaps = asArray<AnyRecord>(fb.critical_gaps_and_remedies);
+    const margin = asArray<AnyRecord>(fb.margin_comments);
+    const highCount = margin.filter((m) => m.severity === "high").length;
+    const secondary = Array.isArray(id.secondary_domain) ? id.secondary_domain : id.secondary_domain ? [id.secondary_domain] : [];
+    const [severityFilter, setSeverityFilter] = useState<"all" | "high" | "medium" | "low">("all");
+    const shownMargin = severityFilter === "all" ? margin : margin.filter((m) => m.severity === severityFilter);
+
+    // New evaluations have one merged review; older ones keep the old sections.
+    const review = asArray<AnyRecord>(fb.answer_vs_ideal);
+    const merged = review.length > 0;
+    const reviewItems = review.flatMap((g) => asArray<AnyRecord>(g.items));
+    const criticalCount = reviewItems.filter((it) => it.status !== "covered" && it.severity === "critical").length;
+    const missingCount = reviewItems.filter((it) => it.status === "missing").length;
+    const weakCount = reviewItems.filter((it) => it.status === "weak").length;
+    // Quick view: verdict, habit and top fixes first; the full review one tap away. Nothing is removed.
+    const [fullReview, setFullReview] = useState(false);
+    const showFull = !merged || fullReview;
+    const top = merged ? topFixes(review) : new Set<AnyRecord>();
+    const factErrors = asArray<AnyRecord>(fb.fact_errors);
+    const presentation = asArray<AnyRecord>(fb.presentation);
+
+    return (
+        <motion.div
+            initial="hidden"
+            animate="show"
+            variants={{ show: { transition: { staggerChildren: 0.07 } } }}
+            className="space-y-4"
+        >
+            {/* Summary */}
+            <motion.div variants={item} className="overflow-hidden rounded-2xl border border-ev-border bg-ev-surface shadow-sm">
+                <div className="bg-gradient-to-br from-ev-accent/10 via-transparent to-transparent p-4 sm:p-6">
+                    <motion.div
+                        className="mb-3 flex flex-wrap gap-2"
+                        variants={{ hidden: {}, show: { transition: { staggerChildren: 0.06, delayChildren: 0.15 } } }}
+                    >
+                        {id.gs_paper && <Chip tone="accent">{id.gs_paper}</Chip>}
+                        {(id.subject_domain || id.primary_domain) && <Chip>{prettyLabel(id.subject_domain || id.primary_domain)}</Chip>}
+                        {secondary.map((s: string, i: number) => <Chip key={i}>{prettyLabel(s)}</Chip>)}
+                        {result.marks && <Chip>{result.marks} marks</Chip>}
+                        {result.word_count && (
+                            <Chip>
+                                {result.words_written ? `≈${result.words_written} of ${result.word_count} words` : `${result.word_count}-word limit`}
+                            </Chip>
+                        )}
+                    </motion.div>
+                    <p className="text-xs font-medium uppercase tracking-wide text-ev-muted">Question</p>
+                    <h2 className="mt-1 text-base font-semibold leading-snug text-ev-text sm:text-lg">
+                        {result.question || "Question read from your answer sheet"}
+                    </h2>
+                </div>
+                <div className={cn("grid gap-2 border-t border-ev-border p-3 sm:gap-3 sm:p-4", merged ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-3")}>
+                    {merged ? (
+                        <>
+                            <Stat value={strengths.length} label="Strengths" tone="success" />
+                            <Stat value={criticalCount} label="Critical" tone="danger" />
+                            <Stat value={missingCount} label="Missing" tone="danger" />
+                            <Stat value={weakCount} label="Weak" tone="warning" />
+                        </>
+                    ) : (
+                        <>
+                            <Stat value={strengths.length} label="Strengths" tone="success" />
+                            <Stat value={gaps.length} label="Critical gaps" tone="danger" />
+                            <Stat value={highCount} label="High-severity notes" tone="warning" />
+                        </>
+                    )}
+                </div>
+            </motion.div>
+
+            {/* Verdict: one card for new evaluations, the older cards otherwise */}
+            {verdict ? (
+                <motion.div variants={item} className="space-y-4">
+                    {asText(fb.strategy_tip) && (
+                        <div className="rounded-2xl border border-ev-accent/25 bg-ev-accent/10 px-4 py-3.5 sm:px-5">
+                            <p className="mb-1 flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-ev-accent">
+                                <Lightbulb className="h-4 w-4" /> Habit for your next answer
+                            </p>
+                            <p className="text-sm leading-relaxed text-ev-text">{fb.strategy_tip}</p>
+                        </div>
+                    )}
+                    <VerdictCard verdict={verdict} strengths={strengths} />
+                    {merged && !fullReview && <TopFixesCard items={[...top]} onShowAll={() => setFullReview(true)} />}
+                </motion.div>
+            ) : (
+                <>
+            {/* Verdict + tip */}
+            {(asText(fb.overall_assessment) || asText(fb.strategy_tip)) && (
+                <motion.div variants={item} className="grid gap-4 md:grid-cols-5">
+                    {asText(fb.overall_assessment) && (
+                        <div className="rounded-2xl border border-ev-border bg-ev-surface p-4 shadow-sm sm:p-5 md:col-span-3">
+                            <p className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-ev-muted">
+                                <MessageSquareQuote className="h-4 w-4 text-ev-accent" /> Examiner&apos;s verdict
+                            </p>
+                            <p className="text-[15px] leading-relaxed text-ev-text">{fb.overall_assessment}</p>
+                        </div>
+                    )}
+                    {asText(fb.strategy_tip) && (
+                        <div className="rounded-2xl border border-ev-accent/25 bg-ev-accent/10 p-5 md:col-span-2">
+                            <p className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-ev-accent">
+                                <Lightbulb className="h-4 w-4" /> Strategy tip
+                            </p>
+                            <p className="text-sm leading-relaxed text-ev-text">{fb.strategy_tip}</p>
+                        </div>
+                    )}
+                </motion.div>
+            )}
+
+            {/* Strengths and gaps */}
+            <motion.div variants={item} className={cn("grid gap-4", !merged && "md:grid-cols-2")}>
+                <div className="rounded-2xl border border-ev-border bg-ev-surface p-4 shadow-sm sm:p-5">
+                    <p className="mb-3 flex items-center gap-2 text-sm font-semibold text-ev-text">
+                        <ThumbsUp className="h-4 w-4 text-ev-success" /> What worked
+                    </p>
+                    {strengths.length ? (
+                        <BulletList items={strengths} marker="success" />
+                    ) : (
+                        <p className="text-sm italic text-ev-muted">No clear strengths identified.</p>
+                    )}
+                </div>
+                {!merged && (
+                <div className="rounded-2xl border border-ev-border bg-ev-surface p-4 shadow-sm sm:p-5">
+                    <p className="mb-3 flex items-center gap-2 text-sm font-semibold text-ev-text">
+                        <AlertTriangle className="h-4 w-4 text-ev-danger" /> Critical gaps and fixes
+                    </p>
+                    {gaps.length ? (
+                        <div className="space-y-3">
+                            {gaps.map((g, i) => (
+                                <div key={i} className="rounded-lg bg-ev-subtle p-3">
+                                    <p className="text-sm text-ev-text">{g.gap}</p>
+                                    {g.remedy && (
+                                        <p className="mt-2 border-t border-ev-border pt-2 text-sm text-ev-muted">
+                                            <span className="font-semibold text-ev-success">Fix: </span>
+                                            {g.remedy}
+                                        </p>
+                                    )}
+                                </div>
+                            ))}
+                        </div>
+                    ) : (
+                        <p className="text-sm italic text-ev-muted">No critical gaps identified.</p>
+                    )}
+                </div>
+                )}
+            </motion.div>
+
+                </>
+            )}
+
+            {showFull && (
+            <>
+            {/* Examiner blueprint */}
+            {(asArray(blueprint.key_demands_of_the_question).length > 0 || structure.introduction || asArray(blueprint.non_negotiables).length > 0) && (
+                <Section icon={Target} title="What the examiner expected" tone="success" subtitle="The blueprint a top answer follows" defaultOpen={false}>
+                    <div className="space-y-6">
+                        {asArray<string>(blueprint.key_demands_of_the_question).length > 0 && (
+                            <div>
+                                <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-ev-muted">Key demands</h4>
+                                <BulletList items={asArray<string>(blueprint.key_demands_of_the_question)} />
+                            </div>
+                        )}
+                        {(structure.introduction || structure.body || structure.conclusion) && (
+                            <div>
+                                <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-ev-muted">Ideal structure</h4>
+                                <div role="list">
+                                    {(["introduction", "body", "conclusion"] as const).map((part, i, arr) =>
+                                        structure[part] ? (
+                                            <div role="listitem" key={part} className="relative flex gap-3 pb-4 last:pb-0">
+                                                {i < arr.length - 1 && <span className="absolute left-[11px] top-6 h-full w-px bg-ev-border" />}
+                                                <span className="relative z-10 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-ev-accent/10 text-xs font-semibold text-ev-accent">
+                                                    {i + 1}
+                                                </span>
+                                                <div>
+                                                    <p className="text-sm font-semibold capitalize text-ev-text">{part}</p>
+                                                    <BlueprintLines text={formatBlueprintText(structure[part])} />
+                                                </div>
+                                            </div>
+                                        ) : null,
+                                    )}
+                                </div>
+                            </div>
+                        )}
+                        {asArray<string>(blueprint.non_negotiables).length > 0 && (
+                            <div>
+                                <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-ev-muted">Must-haves</h4>
+                                <BulletList items={asArray<string>(blueprint.non_negotiables)} marker="danger" />
+                            </div>
+                        )}
+                    </div>
+                </Section>
+            )}
+
+            {/* Merged review */}
+            {merged && (
+                <Section icon={ListChecks} title="Your answer vs the ideal" tone="danger" subtitle="Part by part: what you covered, what was weak or missing, and the fix" count={reviewItems.length}>
+                    <AnswerVsIdeal groups={review} top={top} />
+                </Section>
+            )}
+
+            {merged && factErrors.length > 0 && (
+                <Section icon={CircleX} title="Fact check" tone="danger" subtitle="Facts to correct" count={factErrors.length}>
+                    <div className="divide-y divide-ev-border">
+                        {factErrors.map((f, i) => (
+                            <div key={i} className="space-y-1.5 py-3 text-sm">
+                                {asText(f.you_wrote) && (
+                                    <p className="text-ev-muted">
+                                        <span className="font-medium">You wrote: </span>
+                                        <span className="italic">“{f.you_wrote}”</span>
+                                    </p>
+                                )}
+                                {asText(f.correct) && (
+                                    <p className="text-ev-text/90">
+                                        <span className="font-semibold text-ev-success">Correct: </span>
+                                        {f.correct}
+                                    </p>
+                                )}
+                                {asText(f.why_it_matters) && <p className="text-ev-muted">{f.why_it_matters}</p>}
+                            </div>
+                        ))}
+                    </div>
+                </Section>
+            )}
+
+            {merged && fb.visual_feedback && (
+                <Section icon={ImageIcon} title="Maps and diagrams" tone="info" subtitle="Would a visual earn marks here?">
+                    <VisualFeedback value={fb.visual_feedback} />
+                </Section>
+            )}
+
+            {merged && presentation.length > 0 && (
+                <Section icon={PenLine} title="Presentation" tone="info" subtitle="Tone, wording and layout" count={presentation.length} defaultOpen={false}>
+                    <div className="divide-y divide-ev-border">
+                        {presentation.map((pItem, i) => (
+                            <div key={i} className="space-y-1.5 py-3 text-sm">
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <SeverityTag severity={asText(pItem.severity)} />
+                                    {asText(pItem.you_wrote) && <span className="italic text-ev-muted">“{pItem.you_wrote}”</span>}
+                                </div>
+                                {asText(pItem.comment) && <p className="text-ev-text/90">{pItem.comment}</p>}
+                                {asText(pItem.fix) && (
+                                    <p className="text-ev-text/90">
+                                        <span className="font-semibold text-ev-success">Fix: </span>
+                                        {pItem.fix}
+                                    </p>
+                                )}
+                            </div>
+                        ))}
+                    </div>
+                </Section>
+            )}
+
+            {/* Margin comments */}
+            {margin.length > 0 && (
+                <Section icon={BookOpenCheck} title="Margin comments" tone="danger" subtitle="What an examiner would write beside your answer" count={margin.length}>
+                    <div className="mb-4 flex flex-wrap gap-1.5">
+                        {(["all", "high", "medium", "low"] as const).map((s) => {
+                            const n = s === "all" ? margin.length : margin.filter((m) => m.severity === s).length;
+                            if (s !== "all" && n === 0) return null;
+                            return (
+                                <button
+                                    key={s}
+                                    type="button"
+                                    onClick={() => setSeverityFilter(s)}
+                                    className={cn(
+                                        "rounded-full px-3 py-1.5 text-xs font-medium transition-colors",
+                                        severityFilter === s
+                                            ? "bg-ev-accent text-white"
+                                            : "bg-ev-subtle text-ev-muted hover:text-ev-text",
+                                    )}
+                                >
+                                    {s === "all" ? "All" : SEVERITY_STYLE[s].label} · {n}
+                                </button>
+                            );
+                        })}
+                    </div>
+                    <motion.div layout className="space-y-3">
+                        <AnimatePresence initial={false} mode="popLayout">
+                            {shownMargin.map((c, i) => {
+                                const sev = SEVERITY_STYLE[c.severity] ?? SEVERITY_STYLE.low;
+                                return (
+                                    <motion.div
+                                        key={`${c.anchor_text}-${i}`}
+                                        layout
+                                        initial={{ opacity: 0, scale: 0.98 }}
+                                        animate={{ opacity: 1, scale: 1 }}
+                                        exit={{ opacity: 0, scale: 0.98 }}
+                                        transition={{ duration: 0.18 }}
+                                        className="relative overflow-hidden rounded-xl border border-ev-border bg-ev-bg p-3.5 pl-4.5 sm:p-4 sm:pl-5"
+                                    >
+                                        <span className={cn("absolute inset-y-0 left-0 w-1", sev.bar)} />
+                                        <div className="mb-2 flex flex-wrap items-center gap-2">
+                                            <span className={cn("rounded-full px-2 py-0.5 text-[11px] font-semibold", sev.badge)}>{sev.label}</span>
+                                            {c.comment_type && (
+                                                <span className="text-[11px] font-medium uppercase tracking-wide text-ev-muted">
+                                                    {String(c.comment_type).replace(/_/g, " ")}
+                                                </span>
+                                            )}
+                                        </div>
+                                        {c.anchor_text && (
+                                            <blockquote className="mb-2 border-l-2 border-ev-border pl-3 text-sm italic text-ev-muted">
+                                                “{c.anchor_text}”
+                                            </blockquote>
+                                        )}
+                                        <p className="text-sm text-ev-text">{c.comment}</p>
+                                        {c.suggested_fix && (
+                                            <p className="mt-2 text-sm text-ev-muted">
+                                                <span className="font-semibold text-ev-accent">Try: </span>
+                                                {c.suggested_fix}
+                                            </p>
+                                        )}
+                                    </motion.div>
+                                );
+                            })}
+                        </AnimatePresence>
+                    </motion.div>
+                </Section>
+            )}
+
+            {/* Directive */}
+            {directive && (directive.directive_identified || directive.alignment_assessment) && (
+                <Section icon={Compass} title="Directive alignment" tone="warning" subtitle="Did the answer do what the question asked?" defaultOpen={false}>
+                    {directive.directive_identified && (
+                        <div className="mb-3 flex flex-wrap items-center gap-2">
+                            <span className="text-ev-muted">Directive:</span>
+                            <Chip tone="accent">{directive.directive_identified}</Chip>
+                            {asArray<string>(directive.issues_if_any)
+                                .filter((t) => typeof t === "string" && t.trim() && t.length <= 80)
+                                .map((t, i) => (
+                                    <span key={i} className="rounded-full bg-ev-warning/10 px-2.5 py-0.5 text-xs font-medium text-ev-warning">
+                                        {t}
+                                    </span>
+                                ))}
+                        </div>
+                    )}
+                    {asText(directive.alignment_assessment) && <BlueprintLines text={directive.alignment_assessment} />}
+                    {directive.how_to_improve && (
+                        <div className="mt-4 rounded-lg bg-ev-subtle p-3">
+                            <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-ev-muted">How to improve</p>
+                            <p className="whitespace-pre-line font-semibold text-ev-text">{directive.how_to_improve}</p>
+                        </div>
+                    )}
+                </Section>
+            )}
+
+            {/* Section-wise */}
+            {(sections.introduction || sections.body || sections.conclusion) && (
+                <Section icon={Sparkles} title="Section by section" subtitle="Introduction, body and conclusion" defaultOpen={false}>
+                    <div className="space-y-4">
+                        {(["introduction", "body", "conclusion"] as const).map((part) =>
+                            sections[part] ? (
+                                <div key={part}>
+                                    <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-ev-muted">{part}</p>
+                                    <p className="text-ev-text/90">{sections[part]}</p>
+                                </div>
+                            ) : null,
+                        )}
+                        {asText(fb.evidence_feedback) && (
+                            <div className="border-t border-ev-border pt-4">
+                                <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-ev-muted">Evidence</p>
+                                <p className="text-ev-text/90">{fb.evidence_feedback}</p>
+                            </div>
+                        )}
+                        {asText(fb.visual_feedback) && (
+                            <div>
+                                <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-ev-muted">Maps and diagrams</p>
+                                <p className="text-ev-text/90">{fb.visual_feedback}</p>
+                            </div>
+                        )}
+                    </div>
+                </Section>
+            )}
+
+            {/* Current affairs */}
+            {ca && (
+                <Section icon={Newspaper} title="Current affairs" tone="plum" subtitle="How well recent developments were used" defaultOpen={false}>
+                    <CurrentAffairs ca={ca} />
+                </Section>
+            )}
+            </>
+            )}
+
+            {merged && fullReview && (
+                <div className="flex justify-center">
+                    <button
+                        type="button"
+                        onClick={() => {
+                            setFullReview(false);
+                            window.scrollTo({ top: 0, behavior: "smooth" });
+                        }}
+                        className="rounded-lg px-3 py-2 text-sm font-medium text-ev-muted transition-colors hover:text-ev-text"
+                    >
+                        Back to the quick view
+                    </button>
+                </div>
+            )}
+        </motion.div>
+    );
+}

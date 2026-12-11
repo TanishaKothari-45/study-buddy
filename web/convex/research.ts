@@ -1,0 +1,515 @@
+"use node";
+
+/**
+ * Current-affairs research for an evaluation, run before Gemini grades.
+ *
+ * 1. Plan: classify the question to a syllabus subtopic, sketch what an ideal
+ *    answer needs, map the student's answer against it, then plan angles in
+ *    three jobs (fact-check the student's facts, ideal gaps, extras), at most
+ *    12 queries in that order.
+ * 2. Search: Claude's web search, restricted to that subtopic's sources,
+ *    returns dated findings tagged with priority, status and the ideal
+ *    dimension they serve.
+ *
+ * Gemini then grades current affairs against these findings only, sent as
+ * short bullets without links.
+ */
+
+import Anthropic from "@anthropic-ai/sdk";
+import {
+  type Paper,
+  ANGLE_LABELS,
+  type Angle,
+  findSubtopic,
+  sourcesFor,
+  taxonomyForPrompt,
+} from "./evaluation/currentAffairsTaxonomy";
+
+export type GsPaper = Paper["id"];
+
+const DEFAULT_RESEARCH_MODEL = "claude-opus-5-5";
+const FALLBACK_BETA = "server-side-fallback-2026-07-01";
+const MAX_PAUSE_RESUMES = 4;
+
+export type AngleJob = "fact_check" | "ideal_gap" | "extra";
+
+export type ResearchPlan = {
+  subtopic_id: string;
+  question_focus: string;
+  ideal_needs?: { demand: string; dimensions: string[] }[];
+  answer_map?: { dimension: string; coverage: "covered" | "weak" | "missing" }[];
+  student_ca_facts?: string[];
+  is_static: boolean;
+  angles: {
+    angle: Angle;
+    job?: AngleJob;
+    dimension?: string;
+    student_line?: string;
+    why: string;
+    queries: string[];
+    // Older research rows used these instead of job/dimension/student_line.
+    serves?: "student_point" | "gap" | "question";
+    target?: string;
+  }[];
+};
+
+export type ResearchFinding = {
+  job?: AngleJob;
+  dimension?: string;
+  student_line?: string;
+  status?: string;
+  priority?: "must-use" | "useful" | "optional";
+  check?: "correct" | "outdated" | "wrong" | "";
+  correct_value?: string;
+  finding: string;
+  date: string;
+  source_title: string;
+  url: string;
+  why_it_matters: string;
+  verified_link: boolean;
+  // Older research rows.
+  angle?: string;
+  links_to?: { kind: "student_point" | "gap" | "question"; target: string };
+};
+
+export type Research = {
+  status: "completed" | "skipped" | "failed";
+  model?: string;
+  today: string;
+  plan?: ResearchPlan & { subtopic_label?: string; paper?: string; topic?: string };
+  sources_allowed?: string[];
+  queries_run?: string[];
+  findings?: ResearchFinding[];
+  sources_seen?: { title: string; url: string; page_age: string | null }[];
+  marks?: number | null;
+  answer_points?: string[];
+  note?: string;
+  error?: string;
+  usage?: { inputTokens: number; outputTokens: number; searches: number };
+};
+
+const ANGLES = Object.keys(ANGLE_LABELS) as Angle[];
+
+const PLAN_SCHEMA = {
+  type: "object",
+  properties: {
+    subtopic_id: { type: "string", description: "Exact id from the taxonomy list" },
+    question_focus: {
+      type: "string",
+      description: "One sentence: what the question actually asks the student to address",
+    },
+    ideal_needs: {
+      type: "array",
+      description: "What a top answer must cover: each key demand and its dimensions",
+      items: {
+        type: "object",
+        properties: {
+          demand: { type: "string" },
+          dimensions: { type: "array", items: { type: "string" } },
+        },
+        required: ["demand", "dimensions"],
+        additionalProperties: false,
+      },
+    },
+    answer_map: {
+      type: "array",
+      description: "For each ideal dimension, how the student's answer covers it",
+      items: {
+        type: "object",
+        properties: {
+          dimension: { type: "string" },
+          coverage: { type: "string", enum: ["covered", "weak", "missing"] },
+        },
+        required: ["dimension", "coverage"],
+        additionalProperties: false,
+      },
+    },
+    student_ca_facts: {
+      type: "array",
+      items: { type: "string" },
+      description: "Every current-affairs fact the student used (scheme, law, bill, judgment, committee, report, data point, event), quoted as written",
+    },
+    is_static: {
+      type: "boolean",
+      description: "True if the question is purely conceptual/historical and current affairs add little",
+    },
+    angles: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          angle: { type: "string", enum: ANGLES },
+          job: {
+            type: "string",
+            enum: ["fact_check", "ideal_gap", "extra"],
+            description: "fact_check: confirm, update or correct the student's facts. ideal_gap: an ideal dimension (missing or weak first) where a recent development earns marks. extra: other ideal dimensions.",
+          },
+          dimension: { type: "string", description: "The ideal dimension this angle serves" },
+          student_line: { type: "string", description: "For fact_check: the student's fact, quoted. Otherwise empty." },
+          why: { type: "string" },
+          queries: { type: "array", items: { type: "string" } },
+        },
+        required: ["angle", "job", "dimension", "student_line", "why", "queries"],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ["subtopic_id", "question_focus", "ideal_needs", "answer_map", "student_ca_facts", "is_static", "angles"],
+  additionalProperties: false,
+} as const;
+
+const MAX_QUERIES = 12;
+const JOB_ORDER: Record<AngleJob, number> = { fact_check: 0, ideal_gap: 1, extra: 2 };
+
+function planSystemPrompt(today: string, paper?: GsPaper | null) {
+  return `You plan current-affairs research for grading a UPSC Civil Services Mains answer. Today is ${today}.
+The research must serve what an IDEAL answer to this question needs, not only what the student wrote: a weak answer still deserves full coverage of what the question demands.
+
+Work in this order:
+
+1. AREA. Classify the question to exactly one subtopic from the taxonomy below (use its id exactly).${paper ? ` The student has told us this is a ${paper} question, so the list only has ${paper} subtopics.` : ""}
+
+2. FOCUS. State in one sentence what the question really asks, read from its directive and key terms. Research must serve that focus, not the wider topic.
+
+3. IDEAL NEEDS. Sketch what a top answer must cover: each key demand of the question, and under it the dimensions a top answer would address (one short line each). Match the depth to the marks.
+
+4. MAP THE ANSWER. For each ideal dimension, say whether the student covers it (covered / weak / missing). List every current-affairs fact the student used: a scheme, law, bill, judgment, committee, report, data point or event, quoted as written.
+
+5. STATIC CHECK. If the question is purely conceptual or historical and recent developments would add little, set is_static and return at most one angle.
+
+6. ANGLES, in three jobs, in this order:
+   a. fact_check: one angle per group of related student facts, to confirm, update or correct them.
+   b. ideal_gap: ideal dimensions where a recent development would earn marks, missing and weak dimensions first.
+   c. extra: other ideal dimensions, only if the budget allows.
+   Every angle names the ideal dimension it serves. Drop any angle that serves the wider topic but no ideal dimension.
+
+7. QUERIES. 2 or 3 per angle, at most ${MAX_QUERIES} in total, spent in job order. Write them in news/search-engine language, not exam language, each aimed at a specific kind of development: a named act or bill, a court ruling, a committee or report, a scheme, a data release or an event. Add year words ("${today.slice(0, 4)}", "${Number(today.slice(0, 4)) - 1}") where it helps recency. Never copy the question text as a query.
+
+Angle types: ${ANGLES.map((a) => `${a} (${ANGLE_LABELS[a]})`).join("; ")}.
+
+Taxonomy (id | path | usual angles):
+${taxonomyForPrompt(paper)}`;
+}
+
+function searchSystemPrompt(today: string, maxFindings: number, maxMustUse: number) {
+  return `You research recent developments for grading a UPSC Mains answer. Today is ${today}.
+
+Run the planned searches with the web_search tool in the plan's order: fact_check angles first, then ideal_gap, then extra. Refine a query if it returns nothing useful. Then return at most ${maxFindings} findings.
+
+Rules for findings:
+- Only developments from the last 24 months before ${today}, unless an older item is still the defining reference (say so).
+- Each finding must come from a page you actually saw in search results. Copy its URL exactly.
+- Prefer official sources (government, courts, regulators, commissions) over news, and news over commentary.
+- State each finding exactly as the source does, in 25-45 plain words, with month and year. Never upgrade its status: something proposed, announced or called for is not adopted or in force.
+- Tag each finding:
+  - job: fact_check / ideal_gap / extra (from the plan)
+  - dimension: the ideal dimension it serves
+  - student_line: the student's point it relates to, quoted, or empty if it fills a gap
+  - status: data / in force / proposed or announced / event / judgment
+  - priority: must-use = directly strengthens a key demand and would change marks (at most ${maxMustUse}); useful = adds value; optional = nice to have
+  - for fact_check: check = correct / outdated / wrong, and correct_value if not correct (otherwise leave both as given below)
+- Order findings: fact-checks, then must-use, useful, optional.
+- If you find nothing recent and relevant, return fewer findings rather than padding.
+
+When you're done, reply with ONLY this JSON (no prose, no code fence):
+{"findings":[{"job":"fact_check|ideal_gap|extra","dimension":"<ideal dimension>","student_line":"<quote or empty>","status":"data|in force|proposed or announced|event|judgment","priority":"must-use|useful|optional","check":"correct|outdated|wrong| (empty unless fact_check)","correct_value":"<if outdated or wrong, else empty>","finding":"<25-45 words, as the source states it>","date":"<YYYY-MM or YYYY-MM-DD>","source_title":"<page title>","url":"<exact url>","why_it_matters":"<one line: how the student should use it>"}],"note":"<one line on coverage gaps, or empty>"}`;
+}
+
+function extractJson(text: string): any {
+  const cleaned = text.trim().replace(/^```(?:json)?/, "").replace(/```$/, "").trim();
+  try {
+    return JSON.parse(cleaned);
+  } catch {
+    const start = cleaned.indexOf("{");
+    const end = cleaned.lastIndexOf("}");
+    if (start !== -1 && end > start) return JSON.parse(cleaned.slice(start, end + 1));
+    throw new Error("The research step didn't return valid JSON.");
+  }
+}
+
+function normaliseUrl(u: string) {
+  return u.replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/[#?].*$/, "").replace(/\/$/, "");
+}
+
+export function todayInIndia(): string {
+  return new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+}
+
+export async function runResearch(opts: {
+  question: string;
+  marks?: number | null;
+  answerPoints: string[];
+  gsPaper?: GsPaper | null;
+  apiKey: string;
+}): Promise<Research> {
+  const maxFindings = 9;
+  const maxMustUse = opts.marks === 10 ? 3 : 4;
+  const answerBlock = opts.answerPoints.length
+    ? `\n\nWhat the student wrote (main points, in order):\n${opts.answerPoints.map((p, i) => `${i + 1}. ${p}`).join("\n")}`
+    : "\n\n(The student's answer could not be read; plan from the question alone and mark every angle as a gap.)";
+  const today = todayInIndia();
+  const model = process.env.RESEARCH_MODEL || DEFAULT_RESEARCH_MODEL;
+  const client = new Anthropic({ apiKey: opts.apiKey });
+  let inputTokens = 0;
+  let outputTokens = 0;
+
+  // 1. Plan.
+  const planMsg = await client.beta.messages
+    .stream({
+      model,
+      max_tokens: 8000,
+      betas: [FALLBACK_BETA],
+      fallbacks: "default",
+      output_config: {
+        effort: "medium",
+        format: { type: "json_schema", schema: PLAN_SCHEMA as unknown as Record<string, unknown> },
+      },
+      system: planSystemPrompt(today, opts.gsPaper),
+      messages: [
+        {
+          role: "user",
+          content: `Question${opts.marks ? ` (${opts.marks} marks)` : ""}:\n${opts.question}${answerBlock}`,
+        },
+      ],
+    })
+    .finalMessage();
+  inputTokens += planMsg.usage.input_tokens;
+  outputTokens += planMsg.usage.output_tokens;
+  if (planMsg.stop_reason === "refusal") throw new Error("The research planner declined this question.");
+  const planText = planMsg.content
+    .filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === "text")
+    .map((b) => b.text)
+    .join("");
+  const plan = JSON.parse(planText) as ResearchPlan;
+  // Keep at most MAX_QUERIES queries, spent in job order (fact-checks first).
+  plan.angles.sort((a, b) => (JOB_ORDER[a.job ?? "extra"] ?? 2) - (JOB_ORDER[b.job ?? "extra"] ?? 2));
+  let budget = MAX_QUERIES;
+  for (const a of plan.angles) {
+    a.queries = a.queries.slice(0, Math.max(0, budget));
+    budget -= a.queries.length;
+  }
+  plan.angles = plan.angles.filter((a) => a.queries.length > 0 || plan.is_static);
+
+  const subtopic = findSubtopic(plan.subtopic_id);
+  const planOut = {
+    ...plan,
+    subtopic_label: subtopic?.label,
+    paper: subtopic?.paper,
+    topic: subtopic?.topic,
+  };
+  let allowed = sourcesFor(plan.subtopic_id);
+  const refused: string[] = [];
+  const totalQueries = plan.angles.reduce((n, a) => n + a.queries.length, 0);
+
+  if (plan.angles.length === 0 || totalQueries === 0) {
+    return {
+      status: "skipped",
+      model,
+      today,
+      plan: planOut,
+      note: "Static question: no current-affairs research needed.",
+      usage: { inputTokens, outputTokens, searches: 0 },
+    };
+  }
+
+  // 2. Search, restricted to the subtopic's sources.
+  const JOB_LABEL: Record<AngleJob, string> = { fact_check: "FACT-CHECK", ideal_gap: "IDEAL GAP", extra: "EXTRA" };
+  const planForSearch = plan.angles
+    .map(
+      (a) =>
+        `- ${JOB_LABEL[a.job ?? "extra"]} · ${ANGLE_LABELS[a.angle] ?? a.angle} · dimension: ${a.dimension ?? "?"}${a.student_line ? ` · student wrote: "${a.student_line}"` : ""}. ${a.why}\n  queries: ${a.queries.map((q) => `"${q}"`).join(", ")}`,
+    )
+    .join("\n");
+  const idealBlock = (plan.ideal_needs ?? [])
+    .map((d) => `- ${d.demand}: ${d.dimensions.join("; ")}`)
+    .join("\n");
+  const mapBlock = (plan.answer_map ?? []).map((m) => `${m.dimension} (${m.coverage})`).join("; ");
+  const messages: Anthropic.Beta.BetaMessageParam[] = [
+    {
+      role: "user",
+      content: `Question${opts.marks ? ` (${opts.marks} marks)` : ""}:\n${opts.question}
+
+Syllabus area: ${planOut.paper ?? "?"} > ${planOut.topic ?? "?"} > ${planOut.subtopic_label ?? plan.subtopic_id}
+What the question is really asking: ${plan.question_focus}${answerBlock}
+
+What an ideal answer needs:
+${idealBlock || "(not given)"}
+How the student's answer covers it: ${mapBlock || "(not given)"}
+
+Research plan (run in this order):
+${planForSearch}`,
+    },
+  ];
+
+  const seen = new Map<string, { title: string; url: string; page_age: string | null }>();
+  const queriesRun: string[] = [];
+  let finalText = "";
+  let searches = 0;
+
+  for (let i = 0; i <= MAX_PAUSE_RESUMES + 2; i++) {
+    let msg;
+    try {
+      msg = await client.beta.messages
+      .stream({
+        model,
+        max_tokens: 16000,
+        betas: [FALLBACK_BETA],
+        fallbacks: "default",
+        output_config: { effort: "medium" },
+        system: searchSystemPrompt(today, maxFindings, maxMustUse),
+        tools: [
+          {
+            type: "web_search_20260318",
+            name: "web_search",
+            max_uses: Math.min(MAX_QUERIES + 2, totalQueries + 2),
+            allowed_domains: allowed,
+          },
+        ],
+        messages,
+      })
+      .finalMessage();
+    } catch (err) {
+      // Some sites block Anthropic's crawler and the API rejects them in
+      // allowed_domains. Drop them and try again.
+      const text = err instanceof Error ? err.message : String(err);
+      const match = text.match(/domains are not accessible[^[]*\[([^\]]*)\]/);
+      if (!match) throw err;
+      const blocked = [...match[1].matchAll(/'([^']+)'|"([^"]+)"/g)].map((m) => m[1] ?? m[2]);
+      if (blocked.length === 0) throw err;
+      refused.push(...blocked);
+      allowed = allowed.filter((d) => !blocked.includes(d));
+      if (allowed.length === 0) throw new Error("None of this subtopic's sources can be searched.");
+      continue;
+    }
+    inputTokens += msg.usage.input_tokens;
+    outputTokens += msg.usage.output_tokens;
+    searches += msg.usage.server_tool_use?.web_search_requests ?? 0;
+
+    for (const block of msg.content) {
+      if (block.type === "server_tool_use" && block.name === "web_search") {
+        const q = (block.input as { query?: string })?.query;
+        if (q) queriesRun.push(q);
+      }
+      if (block.type === "web_search_tool_result" && Array.isArray(block.content)) {
+        for (const r of block.content) {
+          if (r.type === "web_search_result") {
+            seen.set(normaliseUrl(r.url), { title: r.title, url: r.url, page_age: r.page_age ?? null });
+          }
+        }
+      }
+    }
+
+    if (msg.stop_reason === "refusal") throw new Error("The research search was declined.");
+    if (msg.stop_reason === "pause_turn") {
+      messages.push({ role: "assistant", content: msg.content as Anthropic.Beta.BetaContentBlockParam[] });
+      continue;
+    }
+    // The JSON comes after the last tool result.
+    const lastResult = msg.content.map((b) => b.type).lastIndexOf("web_search_tool_result");
+    finalText = msg.content
+      .slice(lastResult + 1)
+      .filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === "text")
+      .map((b) => b.text)
+      .join("");
+    break;
+  }
+  if (!finalText.trim()) throw new Error("The research search didn't finish.");
+
+  const parsed = extractJson(finalText) as { findings?: Omit<ResearchFinding, "verified_link">[]; note?: string };
+  const PRIORITY_ORDER: Record<string, number> = { "must-use": 0, useful: 1, optional: 2 };
+  const findings: ResearchFinding[] = (parsed.findings ?? [])
+    .slice(0, maxFindings)
+    .map((f) => ({ ...f, verified_link: seen.has(normaliseUrl(f.url ?? "")) }))
+    .sort(
+      (a, b) =>
+        (a.job === "fact_check" ? -1 : 0) - (b.job === "fact_check" ? -1 : 0) ||
+        (PRIORITY_ORDER[a.priority ?? "optional"] ?? 2) - (PRIORITY_ORDER[b.priority ?? "optional"] ?? 2),
+    );
+
+  return {
+    status: "completed",
+    model,
+    today,
+    plan: planOut,
+    sources_allowed: allowed,
+    queries_run: queriesRun,
+    findings,
+    sources_seen: [...seen.values()].slice(0, 40),
+    marks: opts.marks ?? null,
+    answer_points: opts.answerPoints,
+    note: [parsed.note, refused.length ? `Sites that block search and were skipped: ${refused.join(", ")}.` : ""]
+      .filter(Boolean)
+      .join(" ") || undefined,
+    usage: { inputTokens, outputTokens, searches },
+  };
+}
+
+/** Site name only, for Gemini (no full links). */
+function siteOf(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return "";
+  }
+}
+
+/** Block of text for Gemini's grading prompt: short bullets, no links. */
+export function researchForGradingPrompt(r: Research): string {
+  if (r.status === "skipped") {
+    return `**CURRENT AFFAIRS RESEARCH**: A research step judged this question static (${r.plan?.question_focus ?? ""}). Set current_affairs_feedback.relevance to "not needed" or "good to have" accordingly and do not penalise missing current affairs. Do NOT search the web.`;
+  }
+  const all = r.findings ?? [];
+  const meta = (f: ResearchFinding) => [f.date, siteOf(f.url)].filter(Boolean).join(", ");
+  const checks = all
+    .filter((f) => f.job === "fact_check")
+    .map(
+      (f) =>
+        `- "${f.student_line || f.dimension || ""}": ${f.check || "checked"}.${f.correct_value ? ` Correct: ${f.correct_value}.` : ""} ${f.finding} (${meta(f)})`,
+    );
+  const byPriority = (p: string) =>
+    all
+      .filter((f) => f.job !== "fact_check" && (f.priority ?? "useful") === p)
+      .map(
+        (f) =>
+          `- [${f.dimension || "question"}] ${f.finding} · Status: ${f.status || "n/a"} · ${meta(f)}` +
+          (p === "must-use" ? `\n  Fits: ${f.student_line ? `"${f.student_line}"` : "gap: nothing in the answer"}` : ""),
+      );
+  // The research planner's outline of what an ideal answer needs, as a cross-check for the blueprint.
+  const idealOutline = r.plan?.ideal_needs?.length
+    ? `\nWHAT AN IDEAL ANSWER NEEDS (outline from the research step; build your own blueprint, but do not contradict this outline's science, facts or cause-and-effect)\n${r.plan.ideal_needs
+        .map((n) => `- ${n.demand}\n${n.dimensions.map((d) => `  • ${d}`).join("\n")}`)
+        .join("\n")}\n`
+    : "";
+  const section = (title: string, lines: string[]) => (lines.length ? `\n${title}\n${lines.join("\n")}\n` : "");
+  const body =
+    section("FACT-CHECKS OF THE STUDENT'S CURRENT-AFFAIRS FACTS", checks) +
+    section("MUST-USE (the strongest evidence for this question)", byPriority("must-use")) +
+    section("USEFUL", byPriority("useful")) +
+    section("OPTIONAL", byPriority("optional"));
+  return `**CURRENT AFFAIRS RESEARCH (already done for you; today is ${r.today})**
+Area: ${r.plan?.paper} > ${r.plan?.topic} > ${r.plan?.subtopic_label}
+Question focus: ${r.plan?.question_focus}
+${idealOutline}${body || "\n(no findings)\n"}
+How to use this research:
+- Do NOT search the web. Use only these findings and the student's own text.
+- Report every fact-check: credit correct facts, correct outdated or wrong ones (in fact_errors if wrong).
+- In current_affairs_feedback: list every fact-check under you_used; every MUST-USE and USEFUL finding the answer lacks under add; OPTIONAL ones under more. A finding may also appear as a fix in the answer review.
+- For each add item, how_to_link shows how the development supports the point it goes with.
+- Only MUST-USE findings can raise an item's severity for missing evidence, and only up to high. Missing evidence alone never makes an item critical, unless that evidence is itself what the question asks for (for example, it asks for data, examples, the current status or recent developments). Critical stays for a key demand that is missing, wrong, or answered with a different idea.
+- A finding about a lasting body, standard or framework (for example a convention, regulator or law) can also be a mark booster in the verdict.
+- Keep each finding's status exactly as given; never call a proposal adopted, and never add claims the finding does not make.
+- Copy every number with what it measures, what it is credited to and its date, exactly as the finding states it. A rate of total change is not the share of one cause. Never add "record", "first", "highest", "worst" or a cause that the finding does not state. If you are unsure, quote the finding's own words.
+- Each MUST-USE finding the answer lacks goes in current_affairs_feedback.add at "must have" (never lower).
+- These findings replace Steps 1 to 2.5 and any instruction to search: do not list findings of your own, and do not use recent facts from memory that are not here.
+- If you leave a MUST-USE finding unused, say where it should go.`;
+}
+
+export function researchForJudge(r: Research | undefined | null): string | null {
+  if (!r || r.status !== "completed" || !r.findings?.length) return null;
+  return r.findings
+    .map(
+      (f, i) =>
+        `${i + 1}. [${f.job ?? f.angle ?? ""}${f.priority ? `, ${f.priority}` : ""}${f.status ? `, ${f.status}` : ""}, ${f.date}] ${f.finding} (${f.url}${f.verified_link ? "" : ", link NOT seen in search results"})${f.check ? `; fact-check: ${f.check}${f.correct_value ? ` (correct: ${f.correct_value})` : ""}` : ""}${f.dimension ? `; dimension: ${f.dimension}` : ""}${f.student_line ? `; student wrote: "${f.student_line}"` : ""}${f.links_to?.target ? `; ${f.links_to.kind}: ${f.links_to.target}` : ""}`,
+    )
+    .join("\n");
+}
