@@ -736,7 +736,11 @@ export function EvaluationReport({ result }: { result: AnyRecord }) {
                         {(id.subject_domain || id.primary_domain) && <Chip>{id.subject_domain || id.primary_domain}</Chip>}
                         {secondary.map((s: string, i: number) => <Chip key={i}>{s}</Chip>)}
                         {result.marks && <Chip>{result.marks} marks</Chip>}
-                        {result.word_count && <Chip>{result.word_count} words</Chip>}
+                        {result.word_count && (
+                            <Chip>
+                                {result.words_written ? `≈${result.words_written} of ${result.word_count} words` : `${result.word_count}-word limit`}
+                            </Chip>
+                        )}
                     </motion.div>
                     <p className="text-xs font-medium uppercase tracking-wide text-ev-muted">Question</p>
                     <h2 className="mt-1 text-base font-semibold leading-snug text-ev-text sm:text-lg">

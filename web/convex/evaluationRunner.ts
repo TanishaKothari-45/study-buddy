@@ -82,6 +82,8 @@ export const run = internalAction({
       // back to Gemini's own Google search during grading.
       if (!(await ctx.runMutation(internal.evaluations.setStage, { evaluationId, stage: "researching" }))) return;
       let research: Research | undefined;
+      // How many words the student actually wrote, counted when reading the page.
+      let wordsWritten: number | null = null;
       const anthropicKey = (process.env.ANTHROPIC_API_KEY ?? "").trim().replace(/^["']|["']$/g, "");
       if (!anthropicKey) {
         research = { status: "skipped", today: todayInIndia(), note: "ANTHROPIC_API_KEY isn't set, so Gemini searched Google itself." };
@@ -100,6 +102,7 @@ export const run = internalAction({
                     text: `This is a handwritten UPSC Mains answer. Do not evaluate it. Return:
 - "question": the exam question printed or written at the top, word for word${evaluation.providedQuestion ? " (empty if not visible)" : ""}
 - "marks": its marks if shown
+- "words_written": how many words the student wrote in the answer itself (not the question), counted carefully
 - "answer_points": the student's main points in order, one item each, at most 15 items of up to 25 words. Keep every named fact, scheme, law, committee, judgment, number and year exactly as the student wrote it, even if it looks wrong.`,
                   },
                 ],
@@ -112,13 +115,15 @@ export const run = internalAction({
                 properties: {
                   question: { type: "string" },
                   marks: { type: "integer" },
+                  words_written: { type: "integer" },
                   answer_points: { type: "array", items: { type: "string" } },
                 },
-                required: ["question", "answer_points"],
+                required: ["question", "words_written", "answer_points"],
               },
             },
           });
-          const read = JSON.parse(extracted.text ?? "{}") as { question?: string; marks?: number; answer_points?: string[] };
+          const read = JSON.parse(extracted.text ?? "{}") as { question?: string; marks?: number; words_written?: number; answer_points?: string[] };
+          if (typeof read.words_written === "number" && read.words_written > 0) wordsWritten = Math.round(read.words_written);
           const question = evaluation.providedQuestion?.trim() || (read.question ?? "").trim();
           const marks = evaluation.marks ?? read.marks ?? null;
           const answerPoints = Array.isArray(read.answer_points) ? read.answer_points.slice(0, 15) : [];
@@ -153,6 +158,9 @@ export const run = internalAction({
         const words = evaluation.marks === 10 ? 150 : 250;
         userPrompt += `\n\n**MARKS (given by the student)**: This is a ${evaluation.marks}-mark question with a ${words}-word limit. Use "marks": ${evaluation.marks} and "word_count": ${words}, even if the page shows something else. Judge the answer's length, depth, ideal structure and line-comment limits against ${evaluation.marks} marks and ${words} words.`;
       }
+      userPrompt += wordsWritten
+        ? `\n\n**LENGTH**: The student wrote about ${wordsWritten} words (counted when the page was read). Use "words_written": ${wordsWritten}. Compare it with the word limit.`
+        : `\n\n**LENGTH**: Count the words the student wrote in the answer (not the question) and put the number in "words_written". Compare it with the word limit.`;
       userPrompt += useResearch
         ? `\n\n${researchForGradingPrompt(research)}`
         : `\n\n**TODAY'S DATE**: ${todayInIndia()}. Treat developments relative to this date.`;
@@ -192,6 +200,7 @@ export const run = internalAction({
       // The score band is always out of the question's marks.
       const withMarks = (p: ReturnType<typeof parseEvaluationResponse>) => {
         const out = evaluation.marks ? { ...p, marks: evaluation.marks, word_count: evaluation.marks === 10 ? 150 : 250 } : p;
+        if (wordsWritten) out.words_written = wordsWritten;
         const v = out.feedback.verdict as { score?: { out_of?: number } } | null;
         if (v?.score && out.marks) v.score.out_of = out.marks;
         return out;
@@ -234,6 +243,7 @@ export const run = internalAction({
           student_answer: "Answer extracted by Gemini",
           feedback: parsed.feedback,
           word_count: parsed.word_count,
+          words_written: parsed.words_written ?? undefined,
           marks: parsed.marks,
           paper_and_subject_identification: parsed.paper_and_subject_identification,
           format_problems: problems.length ? problems : undefined,

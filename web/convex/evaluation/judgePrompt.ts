@@ -38,6 +38,7 @@ export function buildJudgeUserPrompt(opts: {
   question: string | null;
   marks: number | null;
   wordCount: number | null;
+  wordsWritten?: number | null;
   evaluation: unknown;
   research?: string | null;
 }): string {
@@ -53,7 +54,7 @@ Check that the examiner's current_affairs_feedback uses these correctly, and fla
   return `The answer pages are attached above, in order.
 
 Question: ${opts.question || "(not given; the examiner read it from the pages)"}
-Marks: ${opts.marks ?? "unknown"} · Word limit: ${opts.wordCount ?? "unknown"}
+Marks: ${opts.marks ?? "unknown"} · Word limit: ${opts.wordCount ?? "unknown"} · Student wrote about: ${opts.wordsWritten ?? "unknown"} words
 
 The examiner's feedback (JSON):
 <examiner_feedback>

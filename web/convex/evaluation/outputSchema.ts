@@ -52,6 +52,7 @@ export const EVALUATION_RESPONSE_SCHEMA = {
     question: str,
     marks: { type: "integer" },
     word_count: { type: "integer" },
+    words_written: { type: "integer" },
     paper_and_subject_identification: {
       type: "object",
       properties: {
@@ -226,7 +227,7 @@ export const EVALUATION_RESPONSE_SCHEMA = {
       ],
     },
   },
-  required: ["question", "marks", "word_count", "paper_and_subject_identification", "feedback"],
+  required: ["question", "marks", "word_count", "words_written", "paper_and_subject_identification", "feedback"],
 } as const;
 
 type Rec = Record<string, unknown>;

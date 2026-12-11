@@ -604,8 +604,20 @@ A student point is weak when it:
 - is shallower than the directive needs (descriptive where analysis or judgement
   is asked);
 - asserts without data, example or source;
-- is conceptually wrong or misleading, or drifts from the directive or scope.
-An ideal item is missing when the answer has nothing for it. For the introduction
+- is conceptually wrong or misleading, or drifts from the directive or scope;
+- answers a neighbouring idea instead of the key term (for example, the
+  overall amount when the question asks about spread, or a cause when it
+  asks about impact), or proposes a measure that does not fix the problem
+  it names;
+- for "Analyse" and similar directives: treats the points in isolation, with
+  no links between them.
+An ideal item is missing only when the answer has nothing for it ANYWHERE.
+Before marking an item missing, or saying an example or point is absent,
+read the whole answer (all parts, the way forward, examples written as
+"e.g.", diagrams and their labels). If the student touched it even briefly,
+mark it weak, credit what is there, and say what to add.
+Credit only what is literally written: never upgrade a vague word into a
+specific concept the student did not name. For the introduction
 this covers framing, data and scope; for the conclusion, synthesis, the link to the
 larger goal or value, and a forward-looking close where the question needs one.
 
@@ -620,7 +632,16 @@ C. EVIDENCE (checked everywhere; there is no separate evidence section)
 - A missing ideal item's fix names the evidence that should carry that point.
 - Also flag where a correct argument would score more with a specific report or data
   point. Focus on what caps marks.
-- Name only evidence you are certain exists.
+- Name only evidence you are certain exists. If you are unsure of a
+  committee's chair, a report's year or a scheme's parent programme, name
+  the body alone, without the detail you are unsure of.
+- A number only if it comes from the research findings or is a widely
+  published official figure, with its source and year; otherwise leave the
+  number out. Call a benchmark "commonly cited" unless it is a formal norm.
+- Keep the status exact: "proposed" or "called for" is not "adopted" or
+  "in force".
+- When correcting the student, give the correct fact in full and make sure
+  the correction itself is right.
 
 D. SEVERITY AND LIMITS
 - Severity on weak and missing only. critical = a key demand or must-have is missing
@@ -631,6 +652,14 @@ D. SEVERITY AND LIMITS
   chosen by severity, highest first. Missing ideal items, critical issues and fact
   errors are always shown and do not count toward this limit.
 - Never merge distinct weaknesses into one item or line to fit the limit.
+- Fit the expectations to the word limit. For 150 words, ask for at most
+  2-3 priority additions per part; for 250 words, at most 3-4. When a fix
+  adds content, say what to shorten or cut to make room.
+- critical is only for the question's core demand. Extra institutions,
+  schemes or examples that would enrich a point are medium or low.
+- Judge length against both numbers you are given: the words the student
+  actually wrote and the word limit. If the answer runs more than 10% over
+  or well under the limit, say so in presentation.
 
 E. WHERE OTHER THINGS GO (never say the same thing twice)
 - Wrong facts: verdict "wrong fact" in place, correction only in fact_errors.
@@ -777,6 +806,7 @@ You MUST return ONLY a valid JSON object in the following structure:
   "question": "The question text extracted from the uploaded file",
   "marks": 10 or 15,
   "word_count": 150 or 250,
+  "words_written": "Number of words the student actually wrote in the answer (not the question)",
   "paper_and_subject_identification": {{
   "gs_paper": "GS1 | GS2 | GS3 | GS4",
   "subject_domain": "Exact syllabus JSON Key (e.g. Physical_Geography)",

@@ -40,6 +40,8 @@ export type ParsedEvaluation = {
   question: string;
   marks: number;
   word_count: number;
+  /** Words the student actually wrote (word_count is the limit). */
+  words_written: number | null;
   paper_and_subject_identification: unknown;
   feedback: EvaluationFeedback;
 };
@@ -106,7 +108,8 @@ ${opts.syllabusJson}
 Return ONLY a valid JSON object as specified in the system prompt. The JSON must include:
 - "question": extracted question text
 - "marks": 10 or 15
-- "word_count": 150 or 250
+- "word_count": 150 or 250 (the word limit)
+- "words_written": how many words the student actually wrote
 - "paper_and_subject_identification": {
   "gs_paper": "GS1 | GS2 | GS3 | GS4",
   "primary_domain": "Domain from syllabus",
@@ -190,6 +193,7 @@ export function parseEvaluationResponse(responseText: string): ParsedEvaluation 
     question,
     marks,
     word_count: wordCount,
+    words_written: Number.isFinite(Number(data.words_written)) && Number(data.words_written) > 0 ? Math.round(Number(data.words_written)) : null,
     paper_and_subject_identification: data.paper_and_subject_identification ?? null,
     feedback,
   };

@@ -113,6 +113,7 @@ export const get = query({
       status: evaluation.status,
       stage: evaluation.stage ?? null,
       providedQuestion: evaluation.providedQuestion ?? null,
+      gsPaper: evaluation.gsPaper ?? null,
       result: evaluation.result ?? null,
       error: evaluation.error ?? null,
       createdAt: evaluation.createdAt,

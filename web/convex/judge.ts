@@ -62,6 +62,7 @@ export const run = internalAction({
         question?: string;
         marks?: number;
         word_count?: number;
+        words_written?: number;
         feedback?: unknown;
         paper_and_subject_identification?: unknown;
       };
@@ -69,6 +70,7 @@ export const run = internalAction({
         question: result.question ?? evaluation.providedQuestion ?? null,
         marks: result.marks ?? null,
         wordCount: result.word_count ?? null,
+        wordsWritten: result.words_written ?? null,
         evaluation: {
           paper_and_subject_identification: result.paper_and_subject_identification,
           feedback: result.feedback,
