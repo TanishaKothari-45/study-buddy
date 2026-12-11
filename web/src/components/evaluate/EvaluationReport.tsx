@@ -407,6 +407,27 @@ function AddHereStrip({ where }: { where: unknown }) {
     );
 }
 
+/** "Start with: Definition of …": the ideal-structure line an item checks, then its element. Same in both views. */
+export function ItemTitle({ it, className }: { it: AnyRecord; className?: string }) {
+    const label = asText(it.ideal_line).trim();
+    const el = asText(it.element);
+    const same = label && el.toLowerCase().startsWith(label.toLowerCase());
+    return (
+        <span className={className}>
+            {label && !same && <span className="text-ev-text">{label}: </span>}
+            {el}
+        </span>
+    );
+}
+
+/** The item's own line: what a covered item did well, or what a weak item still lacks and why. */
+export function ItemNote({ it, withLines }: { it: AnyRecord; withLines: boolean }) {
+    if (it.status === "covered") return asText(it.done_well) ? <p className="text-sm text-ev-text/90">{it.done_well}</p> : null;
+    // A missing item (or an old weak item with no lines) shows its comment with its fix; a weak item with lines shows it above them.
+    if (withLines && it.status === "weak" && asText(it.comment)) return <p className="text-sm text-ev-text/90">{it.comment}</p>;
+    return null;
+}
+
 function ReviewItem({ it, isTop }: { it: AnyRecord; isTop: boolean }) {
     const st = STATUS_STYLE[String(it.status)] ?? STATUS_STYLE.weak;
     const Icon = st.icon;
@@ -417,13 +438,14 @@ function ReviewItem({ it, isTop }: { it: AnyRecord; isTop: boolean }) {
             <Icon className={cn("mt-0.5 h-5 w-5 shrink-0", st.color)} aria-label={st.label} />
             <div className="min-w-0 flex-1 space-y-1.5">
                 <div className="flex flex-wrap items-center gap-2">
-                    <p className={cn("font-semibold", covered ? "text-ev-muted" : "text-ev-text")}>{asText(it.element) || st.label}</p>
+                    <p className={cn("font-semibold", covered ? "text-ev-muted" : "text-ev-text")}>{asText(it.element) || asText(it.ideal_line) ? <ItemTitle it={it} /> : st.label}</p>
                     {!covered && <SeverityTag severity={asText(it.severity)} />}
                     {isTop && (
                         <span className="rounded-full bg-ev-accent/15 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-ev-accent">Top fix</span>
                     )}
                 </div>
-                {/* With the student's lines listed, the comment and fix live on those lines only. */}
+                <ItemNote it={it} withLines={lines.length > 0} />
+                {/* With the student's lines listed, the fixes live on those lines. */}
                 {!covered && lines.length === 0 && asText(it.comment) && <p className="text-sm text-ev-text/90">{it.comment}</p>}
                 {!covered && lines.length === 0 && asText(it.fix) && (
                     <p className="text-sm text-ev-text/90">

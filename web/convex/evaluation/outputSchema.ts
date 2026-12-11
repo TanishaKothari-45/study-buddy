@@ -37,8 +37,10 @@ const yourLine = {
 const reviewItem = {
   type: "object",
   properties: {
+    ideal_line: str,
     element: str,
     status: { type: "string", enum: ["covered", "weak", "missing"] },
+    done_well: str,
     severity: { type: "string", enum: ["critical", "high", "medium", "low"] },
     comment: str,
     fix: str,

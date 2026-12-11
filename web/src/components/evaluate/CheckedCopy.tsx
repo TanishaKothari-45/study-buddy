@@ -4,7 +4,7 @@ import { ReactNode, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { AFTER_PREFIX, SPACE_PREFIX, insertKey, quoteFromWhere } from "@convex/evaluation/lineBoxes";
 import { MarginNote, photoKey, usePhotoPages } from "@/components/evaluate/PhotoStrip";
-import { FixOptions, GroupSummary, IdealLines, SeverityTag, VERDICT_STYLE, YouDrew } from "@/components/evaluate/EvaluationReport";
+import { FixOptions, GroupSummary, IdealLines, ItemNote, ItemTitle, SeverityTag, VERDICT_STYLE, YouDrew } from "@/components/evaluate/EvaluationReport";
 
 /* The whole answer, page by page, like a checked copy: numbered red boxes on the
    student's own lines, and every note beside the line (laptop) or right under it
@@ -62,7 +62,7 @@ const TopFix = () => <Chip cls="bg-ev-accent/15 text-ev-accent uppercase trackin
 const StatusChip = ({ status }: { status: unknown }) =>
     asText(status) ? <Chip cls={status === "missing" ? "bg-ev-danger/10 text-ev-danger" : "bg-ev-warning/10 text-ev-warning"}>{asText(status)}</Chip> : null;
 
-function LineNote({ line, item, num, top }: { line: AnyRecord; item: AnyRecord; num?: number; top?: boolean }) {
+function LineNote({ line, item, num, top, first }: { line: AnyRecord; item: AnyRecord; num?: number; top?: boolean; first?: boolean }) {
     const evidence = asText(line.evidence);
     return (
         <Card
@@ -78,7 +78,8 @@ function LineNote({ line, item, num, top }: { line: AnyRecord; item: AnyRecord; 
                 </>
             }
         >
-            <p className="text-xs font-semibold text-ev-muted">{asText(item.element)}</p>
+            <p className="text-xs font-semibold text-ev-muted"><ItemTitle it={item} /></p>
+            {first && <ItemNote it={item} withLines />}
             {!num && asText(line.you_wrote) && <p className="italic text-ev-muted">“{line.you_wrote}”</p>}
             {asText(line.comment) && <p className="text-ev-text/90">{line.comment}</p>}
             <Fix text={line.fix} />
@@ -100,6 +101,7 @@ function MissingNote({ item, top, num }: { item: AnyRecord; top?: boolean; num?:
                 </>
             }
         >
+            {asText(item.ideal_line) && <p className="text-xs font-semibold text-ev-muted"><ItemTitle it={item} /></p>}
             {asText(item.comment) && <p className="text-ev-text/90">{item.comment}</p>}
             <Fix text={item.fix} />
             <FixOptions options={item.options} />
@@ -294,8 +296,24 @@ export function CheckedCopy({ fb, top }: { fb: AnyRecord; top: Set<AnyRecord> })
                 </Card>
             ),
         });
-        const covered = asArray<AnyRecord>(g.items).filter((it) => it.status === "covered").map((it) => asText(it.element)).filter(Boolean);
-        if (covered.length) parts[gi].push({ key: `c${gi}`, spot: null, node: () => <Card tone="green" title={<span className="font-semibold text-ev-success">✓ Covered</span>}><ul className="list-disc pl-5 text-ev-text/90">{covered.map((c, i) => <li key={i}>{c}</li>)}</ul></Card> });
+        const covered = asArray<AnyRecord>(g.items).filter((it) => it.status === "covered" && (asText(it.element) || asText(it.ideal_line)));
+        if (covered.length)
+            parts[gi].push({
+                key: `c${gi}`,
+                spot: null,
+                node: () => (
+                    <Card tone="green" title={<span className="font-semibold text-ev-success">✓ Covered</span>}>
+                        <ul className="list-disc space-y-1 pl-5 text-ev-text/90">
+                            {covered.map((it, i) => (
+                                <li key={i}>
+                                    <ItemTitle it={it} className="font-medium" />
+                                    {asText(it.done_well) && <span className="block text-ev-muted">{it.done_well}</span>}
+                                </li>
+                            ))}
+                        </ul>
+                    </Card>
+                ),
+            });
         asArray<AnyRecord>(g.items).forEach((it, ii) => {
             if (it.status === "covered") return;
             const lines = asArray<AnyRecord>(it.your_lines);
@@ -303,7 +321,7 @@ export function CheckedCopy({ fb, top }: { fb: AnyRecord; top: Set<AnyRecord> })
                 parts[gi].push({ key: `m${gi}-${ii}`, spot: placeAdd(it.element), node: (n) => <MissingNote item={it} top={top.has(it)} num={n} /> });
                 return;
             }
-            lines.forEach((l, li) => parts[gi].push({ key: `l${gi}-${ii}-${li}`, spot: place(l.you_wrote), node: (n) => <LineNote line={l} item={it} num={n} top={top.has(it)} /> }));
+            lines.forEach((l, li) => parts[gi].push({ key: `l${gi}-${ii}-${li}`, spot: place(l.you_wrote), node: (n) => <LineNote line={l} item={it} num={n} top={top.has(it)} first={li === 0} /> }));
         });
     });
 
