@@ -522,9 +522,10 @@ function Slides({ slides, subPages }: { slides: Slide[]; subPages: SubPage[] }) 
     const ofPage = slides.filter((x) => x.sp === cur.sp);
     const pageCount = new Set(slides.map((x) => x.sp)).size;
     const label = `Page ${cur.sp + 1} of ${pageCount}${ofPage.length > 1 ? ` · ${ofPage.indexOf(cur) + 1} of ${ofPage.length}` : ""}`;
-    const navBtn = "flex h-9 min-w-9 items-center justify-center rounded-full border border-ev-border bg-ev-surface px-3 text-sm font-semibold text-ev-text disabled:opacity-30";
+    // Same bordered button both sides; a disabled side only greys its arrow.
+    const navBtn = "flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-ev-border bg-ev-surface text-base font-semibold text-ev-text transition-colors hover:bg-ev-subtle disabled:cursor-default disabled:text-ev-muted/50 disabled:hover:bg-ev-surface";
     const nav = (
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center justify-center gap-3">
             <button type="button" className={navBtn} onClick={() => go(active - 1)} disabled={active === 0} aria-label="Previous">‹</button>
             <div className="flex flex-col items-center gap-1">
                 <span className="text-xs font-semibold uppercase tracking-wide text-ev-muted">{label}</span>
