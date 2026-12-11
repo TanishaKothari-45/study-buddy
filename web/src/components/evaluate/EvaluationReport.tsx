@@ -569,8 +569,8 @@ function VerdictLabel({ icon: Icon, tone, children }: { icon: typeof ThumbsUp; t
     );
 }
 
-/** Examiner's verdict: top line, score band, diagnosis, what worked, work on, mark boosters, strategy tip. */
-function VerdictCard({ verdict, strengths, tip }: { verdict: AnyRecord; strengths: string[]; tip: string }) {
+/** Examiner's verdict: top line, score band, diagnosis, what worked, work on, mark boosters. */
+function VerdictCard({ verdict, strengths }: { verdict: AnyRecord; strengths: string[] }) {
     const score: AnyRecord = verdict.score ?? {};
     const hasScore = typeof score.from === "number" && typeof score.to === "number";
     const workOn = asArray<string>(verdict.work_on);
@@ -640,12 +640,6 @@ function VerdictCard({ verdict, strengths, tip }: { verdict: AnyRecord; strength
                             ))}
                         </ul>
                         <p className="mt-2 text-xs text-ev-muted">Recent developments are in the Current affairs section below.</p>
-                    </div>
-                )}
-                {tip && (
-                    <div className="rounded-lg border border-ev-accent/25 bg-ev-accent/10 p-3">
-                        <VerdictLabel icon={Lightbulb} tone="text-ev-accent">Habit for your next answer</VerdictLabel>
-                        <p className="text-sm leading-relaxed text-ev-text">{tip}</p>
                     </div>
                 )}
             </div>
@@ -735,8 +729,18 @@ export function EvaluationReport({ result }: { result: AnyRecord }) {
 
             {/* Verdict: one card for new evaluations, the older cards otherwise */}
             {verdict ? (
-                <motion.div variants={item}>
-                    <VerdictCard verdict={verdict} strengths={strengths} tip={asText(fb.strategy_tip)} />
+                <motion.div variants={item} className="grid gap-4 md:grid-cols-5">
+                    <div className={asText(fb.strategy_tip) ? "md:col-span-3" : "md:col-span-5"}>
+                        <VerdictCard verdict={verdict} strengths={strengths} />
+                    </div>
+                    {asText(fb.strategy_tip) && (
+                        <div className="self-start rounded-2xl border border-ev-accent/25 bg-ev-accent/10 p-5 md:col-span-2">
+                            <p className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-ev-accent">
+                                <Lightbulb className="h-4 w-4" /> Habit for your next answer
+                            </p>
+                            <p className="text-sm leading-relaxed text-ev-text">{fb.strategy_tip}</p>
+                        </div>
+                    )}
                 </motion.div>
             ) : (
                 <>
