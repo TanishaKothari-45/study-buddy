@@ -5,10 +5,11 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
 import { useMutation, useQuery } from "convex/react";
 import { ConvexError } from "convex/values";
-import { AlertCircle, CheckCircle2, Clock, History, Loader2, Plus, Sparkles, XCircle } from "lucide-react";
+import { AlertCircle, ArrowLeft, CheckCircle2, Clock, History, Loader2, Plus, Sparkles, XCircle } from "lucide-react";
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
 import { AnswerDropzone } from "@/components/evaluate/AnswerDropzone";
+import { BatchView } from "@/components/evaluate/BatchView";
 import { EvaluationProgress, type EvaluationStage } from "@/components/evaluate/EvaluationProgress";
 import { EvaluationReport } from "@/components/evaluate/EvaluationReport";
 import { JudgeReview } from "@/components/evaluate/JudgeReview";
@@ -34,6 +35,8 @@ function EvaluatePageInner() {
     const pathname = usePathname();
     const searchParams = useSearchParams();
     const evaluationId = (searchParams.get("id") as Id<"evaluations"> | null) ?? null;
+    const batchId = (searchParams.get("batch") as Id<"batches"> | null) ?? null;
+    const [mode, setMode] = useState<"single" | "batch">("single");
 
     const [files, setFiles] = useState<File[]>([]);
     const [question, setQuestion] = useState("");
@@ -42,6 +45,7 @@ function EvaluatePageInner() {
 
     const generateUploadUrl = useMutation(api.evaluations.generateUploadUrl);
     const createEvaluation = useMutation(api.evaluations.create);
+    const createBatch = useMutation(api.batches.create);
     const cancelEvaluation = useMutation(api.evaluations.cancel);
     const rerunJudge = useMutation(api.evaluations.rerunJudge);
     const evaluation = useQuery(api.evaluations.get, evaluationId ? { evaluationId } : "skip");
@@ -49,6 +53,11 @@ function EvaluatePageInner() {
 
     const setEvaluationId = useCallback(
         (id: string | null) => router.replace(id ? `${pathname}?id=${id}` : pathname, { scroll: false }),
+        [router, pathname],
+    );
+
+    const openBatch = useCallback(
+        (id: string) => router.replace(`${pathname}?batch=${id}`, { scroll: false }),
         [router, pathname],
     );
 
@@ -79,8 +88,12 @@ function EvaluatePageInner() {
                     return { storageId, name: file.name };
                 }),
             );
-            const id = await createEvaluation({ question: question.trim() || undefined, files: uploaded });
-            setEvaluationId(id);
+            if (mode === "batch") {
+                openBatch(await createBatch({ files: uploaded }));
+            } else {
+                const id = await createEvaluation({ question: question.trim() || undefined, files: uploaded });
+                setEvaluationId(id);
+            }
         } catch (err) {
             setError(errorMessage(err));
         } finally {
@@ -114,7 +127,7 @@ function EvaluatePageInner() {
                         worked, what&apos;s missing and how to fix it.
                     </p>
                 </div>
-                {evaluationId && !running && (
+                {(evaluationId || batchId) && !running && (
                     <button
                         type="button"
                         onClick={startNew}
@@ -162,6 +175,7 @@ function EvaluatePageInner() {
                                     />
                                     <span className="min-w-0">
                                         <span className={cn("line-clamp-2 text-sm", active ? "font-medium text-ev-text" : "text-ev-text/90")}>
+                                            {h.questionNumber ? `Q${h.questionNumber} · ` : ""}
                                             {h.question || "Untitled answer"}
                                         </span>
                                         <span className="text-xs text-ev-muted">{timeAgo(h.createdAt)}</span>
@@ -175,7 +189,7 @@ function EvaluatePageInner() {
 
             <div className="space-y-6">
                 {/* Top: upload (hidden while an evaluation is open; "New evaluation" brings it back) */}
-                <section className={cn((uploading || evaluationId) && "hidden")}>
+                <section className={cn((uploading || evaluationId || batchId) && "hidden")}>
                     <motion.form
                         onSubmit={handleSubmit}
                         initial={{ opacity: 0, y: 12 }}
@@ -184,8 +198,43 @@ function EvaluatePageInner() {
                         className="grid gap-5 rounded-2xl border border-ev-border bg-ev-surface p-5 shadow-sm lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:gap-8 lg:p-6"
                     >
                         <div>
+                            <div
+                                role="radiogroup"
+                                aria-label="How many answers"
+                                className="mb-4 grid grid-cols-2 gap-1 rounded-xl bg-ev-subtle p-1 text-sm font-medium"
+                            >
+                                {([
+                                    ["single", "One answer"],
+                                    ["batch", "Several answers"],
+                                ] as const).map(([value, label]) => (
+                                    <button
+                                        key={value}
+                                        type="button"
+                                        role="radio"
+                                        aria-checked={mode === value}
+                                        disabled={running}
+                                        onClick={() => {
+                                            setMode(value);
+                                            setError(null);
+                                        }}
+                                        className={cn(
+                                            "h-10 rounded-lg transition-colors",
+                                            mode === value ? "bg-ev-surface text-ev-text shadow-sm" : "text-ev-muted hover:text-ev-text",
+                                        )}
+                                    >
+                                        {label}
+                                    </button>
+                                ))}
+                            </div>
                             <p className="mb-2 text-sm font-semibold text-ev-text">Answer sheet</p>
+                            {mode === "batch" && (
+                                <p className="mb-2 text-xs text-ev-muted">
+                                    Upload every page in order, or one PDF. We&apos;ll find each question and evaluate every answer separately.
+                                </p>
+                            )}
                             <AnswerDropzone
+                                maxFiles={mode === "batch" ? 40 : undefined}
+                                maxFileBytes={mode === "batch" ? 25 * 1024 * 1024 : undefined}
                                 files={files}
                                 onChange={(f) => {
                                     setFiles(f);
@@ -197,7 +246,7 @@ function EvaluatePageInner() {
                         </div>
 
                         <div className="space-y-5">
-                        <div>
+                        <div className={cn(mode === "batch" && "hidden")}>
                             <label htmlFor="question" className="mb-2 flex items-baseline justify-between text-sm font-semibold text-ev-text">
                                 Question <span className="text-xs font-normal text-ev-muted">Optional</span>
                             </label>
@@ -241,7 +290,7 @@ function EvaluatePageInner() {
                                     <Loader2 className="h-4 w-4 animate-spin" /> Evaluating…
                                 </>
                             ) : (
-                                <>Evaluate answer</>
+                                <>{mode === "batch" ? "Evaluate all answers" : "Evaluate answer"}</>
                             )}
                         </motion.button>
                         {files.length > 0 && !running && (
@@ -257,8 +306,21 @@ function EvaluatePageInner() {
 
                 {/* Bottom: progress / report, full width */}
                 <main className="min-w-0">
+                    {evaluation?.batchId && !running && (
+                        <button
+                            type="button"
+                            onClick={() => openBatch(evaluation.batchId!)}
+                            className="mb-4 inline-flex items-center gap-1.5 text-sm font-medium text-ev-accent hover:underline"
+                        >
+                            <ArrowLeft className="h-4 w-4" /> All answers on this sheet
+                        </button>
+                    )}
                     <AnimatePresence mode="wait">
-                        {running ? (
+                        {batchId && !evaluationId && !uploading ? (
+                            <motion.div key={`batch-${batchId}`} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+                                <BatchView batchId={batchId} onOpen={(id) => setEvaluationId(id)} onNew={startNew} />
+                            </motion.div>
+                        ) : running ? (
                             <EvaluationProgress
                                 key="progress"
                                 stage={stage}

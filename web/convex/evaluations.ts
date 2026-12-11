@@ -117,6 +117,8 @@ export const get = query({
       judge: evaluation.judge ?? null,
       judgeError: evaluation.judgeError ?? null,
       research: evaluation.research ?? null,
+      batchId: evaluation.batchId ?? null,
+      questionNumber: evaluation.questionNumber ?? null,
       files,
     };
   },
@@ -138,6 +140,8 @@ export const listMine = query({
       status: e.status,
       question: (e.result as { question?: string } | undefined)?.question ?? e.providedQuestion ?? null,
       createdAt: e.createdAt,
+      batchId: e.batchId ?? null,
+      questionNumber: e.questionNumber ?? null,
     }));
   },
 });

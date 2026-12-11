@@ -25,9 +25,41 @@ export default defineSchema({
     createdAt: v.number(),
   }),
 
+  /** A sheet with several answers. Gemini finds each question, then every
+   *  answer becomes its own evaluation (same pipeline as a single answer). */
+  batches: defineTable({
+    userId: v.id("users"),
+    status: v.union(v.literal("detecting"), v.literal("evaluating"), v.literal("failed"), v.literal("cancelled")),
+    files: v.array(
+      v.object({
+        storageId: v.id("_storage"),
+        name: v.string(),
+        contentType: v.string(),
+        size: v.number(),
+      }),
+    ),
+    answers: v.optional(
+      v.array(
+        v.object({
+          questionNumber: v.number(),
+          question: v.string(),
+          marks: v.optional(v.number()),
+          startPage: v.number(),
+          endPage: v.number(),
+          evaluationId: v.optional(v.id("evaluations")),
+        }),
+      ),
+    ),
+    error: v.optional(v.string()),
+    createdAt: v.number(),
+  }).index("by_user", ["userId", "createdAt"]),
+
   evaluations: defineTable({
     userId: v.id("users"),
     mode: v.literal("single"),
+    /** Set when this answer came from a multi-answer sheet. */
+    batchId: v.optional(v.id("batches")),
+    questionNumber: v.optional(v.number()),
     status: evaluationStatus,
     stage: v.optional(evaluationStage),
     /** The question the student typed, if any. Otherwise Gemini reads it from the files. */

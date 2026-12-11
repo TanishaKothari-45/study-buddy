@@ -32,11 +32,15 @@ export function AnswerDropzone({
     onChange,
     onReject,
     disabled,
+    maxFiles = MAX_FILES,
+    maxFileBytes = MAX_FILE_BYTES,
 }: {
     files: File[];
     onChange: (files: File[]) => void;
     onReject: (message: string) => void;
     disabled?: boolean;
+    maxFiles?: number;
+    maxFileBytes?: number;
 }) {
     const pickerRef = useRef<HTMLInputElement>(null);
     const cameraRef = useRef<HTMLInputElement>(null);
@@ -63,8 +67,8 @@ export function AnswerDropzone({
                     onReject(`${original.name} isn't a PDF, PNG, JPG or WebP file.`);
                     continue;
                 }
-                if (f.size > MAX_FILE_BYTES) {
-                    onReject(`${original.name} is larger than 10 MB.`);
+                if (f.size > maxFileBytes) {
+                    onReject(`${original.name} is larger than ${Math.round(maxFileBytes / 1024 / 1024)} MB.`);
                     continue;
                 }
                 accepted.push(f);
@@ -77,8 +81,8 @@ export function AnswerDropzone({
         const current = filesRef.current;
         const fresh = accepted.filter((f) => !current.some((e) => e.name === f.name && e.size === f.size));
         const next = [...current, ...fresh];
-        if (next.length > MAX_FILES) onReject(`You can add up to ${MAX_FILES} pages at a time.`);
-        onChange(next.slice(0, MAX_FILES));
+        if (next.length > maxFiles) onReject(`You can add up to ${maxFiles} pages at a time.`);
+        onChange(next.slice(0, maxFiles));
     };
 
     const move = (from: number, to: number) => {
@@ -88,7 +92,7 @@ export function AnswerDropzone({
         onChange(next);
     };
 
-    const full = files.length >= MAX_FILES;
+    const full = files.length >= maxFiles;
     const busy = disabled || preparing > 0;
 
     return (
@@ -158,7 +162,7 @@ export function AnswerDropzone({
                         </>
                     )}
                 </p>
-                <p className="mt-1 text-xs text-ev-muted">Photos or PDF · up to {MAX_FILES} pages</p>
+                <p className="mt-1 text-xs text-ev-muted">Photos or PDF · up to {maxFiles} pages</p>
             </motion.button>
 
             <p className="text-xs text-ev-muted sm:hidden">
