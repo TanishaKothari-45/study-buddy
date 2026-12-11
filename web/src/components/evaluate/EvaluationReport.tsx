@@ -649,7 +649,7 @@ function LevelChip({ level }: { level: string }) {
 /** Current affairs: relevance, facts used (checked), what to add with where and how to link, and optional extras. */
 /** In Page view the "Add this" items are already on the pages, so this section keeps the rest (what you used, extras) and points there. */
 function CurrentAffairs({ ca, addOnPages = false }: { ca: AnyRecord; addOnPages?: boolean }) {
-    const [showMore, setShowMore] = useState(false);
+    const [showMore, setShowMore] = useState(true);
     const relevance = asText(ca.relevance) || asText(ca.relevance_expected);
     const used = asArray<AnyRecord | string>(ca.you_used);
     const add = asArray<AnyRecord>(ca.add);
@@ -701,9 +701,6 @@ function CurrentAffairs({ ca, addOnPages = false }: { ca: AnyRecord; addOnPages?
                         </div>
                     )}
 
-                    {add.length > 0 && addOnPages && (
-                        <p className="text-sm text-ev-muted">The {add.length} development{add.length > 1 ? "s" : ""} to add {add.length > 1 ? "are" : "is"} marked on your pages above, each with where and how to link it.</p>
-                    )}
                     {add.length > 0 && !addOnPages && (
                         <div>
                             <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-ev-accent">Add to your answer</p>
