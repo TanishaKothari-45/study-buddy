@@ -10,6 +10,8 @@ import { ToastProvider, useToast } from "@/components/ui/toast";
 import { setGlobalToastHandler as setAuthToastHandler } from "@/lib/authHandler";
 import { setGlobalToastHandler as setApiToastHandler } from "@/lib/apiClient";
 import { storeReturnUrl } from "@/lib/authHandler";
+import { homeRoute, isRouteDisabled } from "@/lib/features";
+import { ConvexClientProvider } from "@/components/providers/ConvexClientProvider";
 
 // Public routes that don't require authentication
 const PUBLIC_ROUTES = ["/login", "/signup", "/forgot-password", "/auth/callback"];
@@ -30,6 +32,12 @@ function ProtectedContent({ children }: { children: React.ReactNode }) {
             router.push("/login");
         }
     }, [user, isLoading, isPublicRoute, pathname, router]);
+
+    // Send users away from features that are not launched yet.
+    const routeDisabled = !isPublicRoute && isRouteDisabled(pathname);
+    React.useEffect(() => {
+        if (!isLoading && user && routeDisabled) router.replace(homeRoute());
+    }, [isLoading, user, routeDisabled, router]);
 
     // Show loading state while checking auth
     if (isLoading) {
@@ -54,6 +62,8 @@ function ProtectedContent({ children }: { children: React.ReactNode }) {
             </div>
         );
     }
+
+    if (routeDisabled) return null;
 
     // Render public routes or authenticated content
     if (isPublicRoute) {
@@ -93,8 +103,10 @@ function ClientWrapperContent({ children }: { children: React.ReactNode }) {
 
 export function ClientWrapper({ children }: { children: React.ReactNode }) {
     return (
-        <ToastProvider>
-            <ClientWrapperContent>{children}</ClientWrapperContent>
-        </ToastProvider>
+        <ConvexClientProvider>
+            <ToastProvider>
+                <ClientWrapperContent>{children}</ClientWrapperContent>
+            </ToastProvider>
+        </ConvexClientProvider>
     );
 }

@@ -1,0 +1,51 @@
+import { defineSchema, defineTable } from "convex/server";
+import { v } from "convex/values";
+
+export const evaluationStatus = v.union(
+  v.literal("queued"),
+  v.literal("processing"),
+  v.literal("completed"),
+  v.literal("failed"),
+  v.literal("cancelled"),
+);
+
+/** Where a running evaluation is, shown as the progress steps in the UI. */
+export const evaluationStage = v.union(
+  v.literal("uploading"),
+  v.literal("reading"),
+  v.literal("grading"),
+  v.literal("finalizing"),
+);
+
+export default defineSchema({
+  // The app owns the users table. Convex Auth stores only the id that
+  // users.createUserPassword returns; the email lives in the username component.
+  users: defineTable({
+    createdAt: v.number(),
+  }),
+
+  evaluations: defineTable({
+    userId: v.id("users"),
+    mode: v.literal("single"),
+    status: evaluationStatus,
+    stage: v.optional(evaluationStage),
+    /** The question the student typed, if any. Otherwise Gemini reads it from the files. */
+    providedQuestion: v.optional(v.string()),
+    files: v.array(
+      v.object({
+        storageId: v.id("_storage"),
+        name: v.string(),
+        contentType: v.string(),
+        size: v.number(),
+      }),
+    ),
+    /** Same shape the FastAPI backend returned, so the result card is unchanged. */
+    result: v.optional(v.any()),
+    error: v.optional(v.string()),
+    createdAt: v.number(),
+    startedAt: v.optional(v.number()),
+    completedAt: v.optional(v.number()),
+  })
+    .index("by_user", ["userId", "createdAt"])
+    .index("by_user_status", ["userId", "status"]),
+});

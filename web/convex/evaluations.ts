@@ -1,0 +1,198 @@
+import { ConvexError, v } from "convex/values";
+import { internalMutation, internalQuery, mutation, query } from "./_generated/server";
+import { internal } from "./_generated/api";
+import { getAuthUserId } from "@convex-dev/auth/server";
+import { evaluationStage } from "./schema";
+import type { Id } from "./_generated/dataModel";
+import type { MutationCtx, QueryCtx } from "./_generated/server";
+
+const MAX_FILES = 10;
+const MAX_FILE_BYTES = 10 * 1024 * 1024; // 10 MB, same limit the upload box shows
+const ALLOWED_TYPES = ["application/pdf", "image/png", "image/jpeg", "image/webp"];
+
+async function requireUser(ctx: QueryCtx | MutationCtx): Promise<Id<"users">> {
+  const userId = await getAuthUserId(ctx);
+  if (userId === null) throw new ConvexError("Please sign in to evaluate answers.");
+  return userId;
+}
+
+/** A short-lived URL the browser uploads one answer file to. */
+export const generateUploadUrl = mutation({
+  args: {},
+  handler: async (ctx) => {
+    await requireUser(ctx);
+    return await ctx.storage.generateUploadUrl();
+  },
+});
+
+/** Start evaluating uploaded answer files. Returns the evaluation id to watch. */
+export const create = mutation({
+  args: {
+    question: v.optional(v.string()),
+    files: v.array(
+      v.object({
+        storageId: v.id("_storage"),
+        name: v.string(),
+      }),
+    ),
+  },
+  handler: async (ctx, args) => {
+    const userId = await requireUser(ctx);
+
+    if (args.files.length === 0) throw new ConvexError("Please upload at least one file.");
+    if (args.files.length > MAX_FILES) {
+      throw new ConvexError(`Upload at most ${MAX_FILES} files at a time.`);
+    }
+
+    // One evaluation at a time per user, like the old Redis user lock.
+    const running = await ctx.db
+      .query("evaluations")
+      .withIndex("by_user_status", (q) => q.eq("userId", userId).eq("status", "processing"))
+      .first();
+    const queued = await ctx.db
+      .query("evaluations")
+      .withIndex("by_user_status", (q) => q.eq("userId", userId).eq("status", "queued"))
+      .first();
+    if (running || queued) {
+      throw new ConvexError("An evaluation is already running. Wait for it to finish or cancel it.");
+    }
+
+    const files = [];
+    for (const f of args.files) {
+      const meta = await ctx.db.system.get(f.storageId);
+      if (meta === null) throw new ConvexError(`Upload of ${f.name} didn't finish. Try again.`);
+      const contentType = meta.contentType ?? "";
+      if (!ALLOWED_TYPES.includes(contentType)) {
+        throw new ConvexError(`${f.name} isn't a PDF, PNG, JPG or WebP file.`);
+      }
+      if (meta.size > MAX_FILE_BYTES) throw new ConvexError(`${f.name} is larger than 10 MB.`);
+      files.push({ storageId: f.storageId, name: f.name, contentType, size: meta.size });
+    }
+
+    const question = args.question?.trim();
+    const evaluationId = await ctx.db.insert("evaluations", {
+      userId,
+      mode: "single",
+      status: "queued",
+      stage: "uploading",
+      providedQuestion: question ? question : undefined,
+      files,
+      createdAt: Date.now(),
+    });
+
+    await ctx.scheduler.runAfter(0, internal.evaluationRunner.run, { evaluationId });
+    return evaluationId;
+  },
+});
+
+/** Live view of one evaluation. The page re-renders as the status changes. */
+export const get = query({
+  args: { evaluationId: v.id("evaluations") },
+  handler: async (ctx, { evaluationId }) => {
+    const userId = await getAuthUserId(ctx);
+    if (userId === null) return null;
+    const evaluation = await ctx.db.get(evaluationId);
+    if (evaluation === null || evaluation.userId !== userId) return null;
+    const files = await Promise.all(
+      evaluation.files.map(async (f) => ({
+        name: f.name,
+        contentType: f.contentType,
+        size: f.size,
+        url: await ctx.storage.getUrl(f.storageId),
+      })),
+    );
+    return {
+      _id: evaluation._id,
+      status: evaluation.status,
+      stage: evaluation.stage ?? null,
+      providedQuestion: evaluation.providedQuestion ?? null,
+      result: evaluation.result ?? null,
+      error: evaluation.error ?? null,
+      createdAt: evaluation.createdAt,
+      startedAt: evaluation.startedAt ?? null,
+      completedAt: evaluation.completedAt ?? null,
+      files,
+    };
+  },
+});
+
+/** The signed-in user's recent evaluations, newest first. */
+export const listMine = query({
+  args: {},
+  handler: async (ctx) => {
+    const userId = await getAuthUserId(ctx);
+    if (userId === null) return [];
+    const rows = await ctx.db
+      .query("evaluations")
+      .withIndex("by_user", (q) => q.eq("userId", userId))
+      .order("desc")
+      .take(20);
+    return rows.map((e) => ({
+      _id: e._id,
+      status: e.status,
+      question: (e.result as { question?: string } | undefined)?.question ?? e.providedQuestion ?? null,
+      createdAt: e.createdAt,
+    }));
+  },
+});
+
+export const cancel = mutation({
+  args: { evaluationId: v.id("evaluations") },
+  handler: async (ctx, { evaluationId }) => {
+    const userId = await requireUser(ctx);
+    const evaluation = await ctx.db.get(evaluationId);
+    if (evaluation === null || evaluation.userId !== userId) return;
+    if (evaluation.status !== "queued" && evaluation.status !== "processing") return;
+    // The runner checks for this status before saving and drops its result.
+    await ctx.db.patch(evaluationId, {
+      status: "cancelled",
+      error: "Evaluation cancelled",
+      completedAt: Date.now(),
+    });
+  },
+});
+
+// ---- Internal functions used by the runner action ----
+
+export const getForRun = internalQuery({
+  args: { evaluationId: v.id("evaluations") },
+  handler: async (ctx, { evaluationId }) => ctx.db.get(evaluationId),
+});
+
+export const setStage = internalMutation({
+  args: { evaluationId: v.id("evaluations"), stage: evaluationStage },
+  handler: async (ctx, { evaluationId, stage }) => {
+    const evaluation = await ctx.db.get(evaluationId);
+    if (evaluation === null) return false;
+    if (evaluation.status !== "queued" && evaluation.status !== "processing") return false;
+    await ctx.db.patch(evaluationId, {
+      status: "processing",
+      stage,
+      startedAt: evaluation.startedAt ?? Date.now(),
+    });
+    return true;
+  },
+});
+
+export const complete = internalMutation({
+  args: { evaluationId: v.id("evaluations"), result: v.any() },
+  handler: async (ctx, { evaluationId, result }) => {
+    const evaluation = await ctx.db.get(evaluationId);
+    if (evaluation === null || evaluation.status !== "processing") return;
+    await ctx.db.patch(evaluationId, {
+      status: "completed",
+      stage: "finalizing",
+      result,
+      completedAt: Date.now(),
+    });
+  },
+});
+
+export const fail = internalMutation({
+  args: { evaluationId: v.id("evaluations"), error: v.string() },
+  handler: async (ctx, { evaluationId, error }) => {
+    const evaluation = await ctx.db.get(evaluationId);
+    if (evaluation === null || evaluation.status === "cancelled") return;
+    await ctx.db.patch(evaluationId, { status: "failed", error, completedAt: Date.now() });
+  },
+});

@@ -4,6 +4,23 @@
   --radius: 0.5rem;
 }
 
+/* Theme colors as Tailwind utilities (bg-ev-accent, text-ev-muted/80, …).
+   They read the HSL variables below, so light and dark mode both work. */
+@theme inline {
+  --color-ev-bg: hsl(var(--bg));
+  --color-ev-subtle: hsl(var(--bg-secondary));
+  --color-ev-surface: hsl(var(--card));
+  --color-ev-border: hsl(var(--card-border));
+  --color-ev-text: hsl(var(--text));
+  --color-ev-muted: hsl(var(--text-muted));
+  --color-ev-accent: hsl(var(--accent));
+  --color-ev-accent-hover: hsl(var(--accent-hover));
+  --color-ev-success: hsl(var(--success));
+  --color-ev-warning: hsl(var(--warning));
+  --color-ev-danger: hsl(var(--danger));
+  --color-ev-info: hsl(var(--info));
+}
+
 :root {
   /* Light Theme - Oatmilk × Japanese Minimal */
   --bg: 40 33% 98%;
@@ -32,6 +49,12 @@
   --modal-bg: 40 30% 97%;
 
   --destructive: 0 84.2% 60.2%;
+
+  /* Status colors, tuned to sit with the oat/copper palette */
+  --success: 152 42% 36%;
+  --warning: 34 82% 44%;
+  --danger: 4 62% 50%;
+  --info: 205 55% 42%;
 }
 
 .dark {
@@ -61,6 +84,11 @@
   --modal-bg: 220 12% 13%;
 
   --destructive: 0 62.8% 30.6%;
+
+  --success: 152 40% 55%;
+  --warning: 38 85% 60%;
+  --danger: 4 75% 66%;
+  --info: 205 65% 65%;
 }
 
 * {
@@ -236,5 +264,40 @@ li strong {
   .mermaid-control-btn {
     width: 28px;
     height: 28px;
+  }
+}
+/* ── Evaluation motion ───────────────────────────────────────── */
+
+@keyframes ev-shimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+
+.ev-shimmer {
+  background: linear-gradient(
+    90deg,
+    hsl(var(--bg-secondary)) 0%,
+    hsl(var(--card-border) / 0.6) 50%,
+    hsl(var(--bg-secondary)) 100%
+  );
+  background-size: 200% 100%;
+  animation: ev-shimmer 1.6s ease-in-out infinite;
+}
+
+@keyframes ev-scan {
+  0% { transform: translateY(-100%); opacity: 0; }
+  15% { opacity: 1; }
+  85% { opacity: 1; }
+  100% { transform: translateY(100%); opacity: 0; }
+}
+
+.ev-scan {
+  animation: ev-scan 2.2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ev-shimmer,
+  .ev-scan {
+    animation: none;
   }
 }
