@@ -28,7 +28,8 @@ import { type Observation, WEB_SEARCH_FEE_USD, claudeUsage, promptVersion } from
 
 export type GsPaper = Paper["id"];
 
-const DEFAULT_RESEARCH_MODEL = "claude-opus-5-5";
+/** The research plan. Sonnet medium matched Opus medium in a blind test on 3 answers (Dec 2026) at about a third of the cost. Set RESEARCH_MODEL=claude-opus-5-5 to switch back. */
+const DEFAULT_RESEARCH_MODEL = "claude-sonnet-5-5";
 /** The search step runs on Sonnet (medium effort) to save cost. Override with RESEARCH_SEARCH_MODEL / RESEARCH_SEARCH_EFFORT. */
 const DEFAULT_SEARCH_MODEL = "claude-sonnet-5-5";
 const FALLBACK_BETA = "server-side-fallback-2026-07-01";
@@ -95,7 +96,7 @@ export type Research = {
 
 const ANGLES = Object.keys(ANGLE_LABELS) as Angle[];
 
-const PLAN_SCHEMA = {
+export const PLAN_SCHEMA = {
   type: "object",
   properties: {
     subtopic_id: { type: "string", description: "Exact id from the taxonomy list" },
@@ -167,7 +168,7 @@ const PLAN_SCHEMA = {
 const MAX_QUERIES = 7;
 const JOB_ORDER: Record<AngleJob, number> = { fact_check: 0, ideal_gap: 1, extra: 2 };
 
-function planSystemPrompt(today: string, paper?: GsPaper | null) {
+export function planSystemPrompt(today: string, paper?: GsPaper | null) {
   return `You plan current-affairs research for grading a UPSC Civil Services Mains answer. Today is ${today}.
 The research must serve what an IDEAL answer to this question needs, not only what the student wrote: a weak answer still deserves full coverage of what the question demands.
 
@@ -241,6 +242,14 @@ export function todayInIndia(): string {
   return new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 }
 
+/** The planner's user message: the question and the student's main points. */
+export function planUserMessage(question: string, marks: number | null | undefined, answerPoints: string[]): string {
+  const answerBlock = answerPoints.length
+    ? `\n\nWhat the student wrote (main points, in order):\n${answerPoints.map((p, i) => `${i + 1}. ${p}`).join("\n")}`
+    : "\n\n(The student's answer could not be read; plan from the question alone and mark every angle as a gap.)";
+  return `Question${marks ? ` (${marks} marks)` : ""}:\n${question}${answerBlock}`;
+}
+
 type ResearchOpts = {
   question: string;
   marks?: number | null;
@@ -305,7 +314,7 @@ async function runResearchSteps(opts: ResearchOpts, span: Observation | undefine
 
   // 1. Plan.
   const planSystem = planSystemPrompt(today, opts.gsPaper);
-  const planUser = `Question${opts.marks ? ` (${opts.marks} marks)` : ""}:\n${opts.question}${answerBlock}`;
+  const planUser = planUserMessage(opts.question, opts.marks, opts.answerPoints);
   const planGen = span?.child("research plan", {
     type: "generation",
     model,
