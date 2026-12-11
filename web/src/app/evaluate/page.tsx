@@ -431,16 +431,20 @@ function EvaluatePageInner() {
                             />
                         ) : evaluation?.status === "completed" && evaluation.result ? (
                             <motion.div key={`report-${evaluation._id}`} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-                                <JudgeReview
-                                    status={evaluation.judgeStatus}
-                                    review={evaluation.judge}
-                                    error={evaluation.judgeError}
-                                    judgeModel={evaluation.judgeModel}
-                                    evaluatorModel={evaluation.evaluatorModel}
-                                    onRerun={() => rerunJudge({ evaluationId: evaluation._id })}
-                                />
                                 <EvaluationReport result={evaluation.result} />
                                 <ResearchPanel research={evaluation.research} />
+                                {/* Admin-only: Claude's check of the report, below it so the student's report comes first */}
+                                <div className="mt-4">
+                                    <JudgeReview
+                                        status={evaluation.judgeStatus}
+                                        review={evaluation.judge}
+                                        error={evaluation.judgeError}
+                                        judgeModel={evaluation.judgeModel}
+                                        evaluatorModel={evaluation.evaluatorModel}
+                                        onRerun={() => rerunJudge({ evaluationId: evaluation._id })}
+                                        factCorrections={(evaluation.result as { fact_corrections?: Record<string, unknown>[] }).fact_corrections}
+                                    />
+                                </div>
                             </motion.div>
                         ) : evaluation && (evaluation.status === "failed" || evaluation.status === "cancelled") ? (
                             <motion.div

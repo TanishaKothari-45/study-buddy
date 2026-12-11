@@ -70,6 +70,7 @@ export function JudgeReview({
     judgeModel,
     evaluatorModel,
     onRerun,
+    factCorrections,
 }: {
     status?: JudgeStatus | null;
     review?: AnyRecord | null;
@@ -77,8 +78,11 @@ export function JudgeReview({
     judgeModel?: string | null;
     evaluatorModel?: string | null;
     onRerun?: () => void;
+    /** Corrections the final accuracy pass applied to Gemini's feedback before saving. */
+    factCorrections?: AnyRecord[] | null;
 }) {
-    const [open, setOpen] = useState(true);
+    const [open, setOpen] = useState(false);
+    const fixes = Array.isArray(factCorrections) ? factCorrections : [];
     if (!status) return null;
 
     const busy = status === "pending" || status === "running";
@@ -273,6 +277,20 @@ export function JudgeReview({
                                             <div role="listitem" key={i} className="flex gap-2 text-sm text-ev-text">
                                                 <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-ev-info" />
                                                 {s}
+                                            </div>
+                                        ))}
+                                    </div>
+                                </Section>
+                            )}
+
+                            {fixes.length > 0 && (
+                                <Section title={`Accuracy fixes already applied (${fixes.length})`} icon={<Wrench className="h-4 w-4 text-ev-success" />}>
+                                    <div role="list" className="space-y-2">
+                                        {fixes.map((f, i) => (
+                                            <div role="listitem" key={i} className="text-sm text-ev-text">
+                                                <span className="mr-1.5 text-[11px] font-semibold uppercase text-ev-muted">{String(f.kind ?? "")}</span>
+                                                <span className="line-through opacity-60">{String(f.wrong_text ?? "")}</span> → {String(f.right_text ?? "")}
+                                                {f.reason ? <span className="block text-xs text-ev-muted">{String(f.reason)}</span> : null}
                                             </div>
                                         ))}
                                     </div>

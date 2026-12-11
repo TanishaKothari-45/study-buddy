@@ -474,24 +474,33 @@ export function researchForGradingPrompt(r: Research): string {
           `- [${f.dimension || "question"}] ${f.finding} · Status: ${f.status || "n/a"} · ${meta(f)}` +
           (p === "must-use" ? `\n  Fits: ${f.student_line ? `"${f.student_line}"` : "gap: nothing in the answer"}` : ""),
       );
+  // The research planner's outline of what an ideal answer needs, as a cross-check for the blueprint.
+  const idealOutline = r.plan?.ideal_needs?.length
+    ? `\nWHAT AN IDEAL ANSWER NEEDS (outline from the research step; build your own blueprint, but do not contradict this outline's science, facts or cause-and-effect)\n${r.plan.ideal_needs
+        .map((n) => `- ${n.demand}\n${n.dimensions.map((d) => `  • ${d}`).join("\n")}`)
+        .join("\n")}\n`
+    : "";
   const section = (title: string, lines: string[]) => (lines.length ? `\n${title}\n${lines.join("\n")}\n` : "");
   const body =
     section("FACT-CHECKS OF THE STUDENT'S CURRENT-AFFAIRS FACTS", checks) +
-    section("MUST-USE (these can make a point critical)", byPriority("must-use")) +
+    section("MUST-USE (the strongest evidence for this question)", byPriority("must-use")) +
     section("USEFUL", byPriority("useful")) +
     section("OPTIONAL", byPriority("optional"));
   return `**CURRENT AFFAIRS RESEARCH (already done for you; today is ${r.today})**
 Area: ${r.plan?.paper} > ${r.plan?.topic} > ${r.plan?.subtopic_label}
 Question focus: ${r.plan?.question_focus}
-${body || "\n(no findings)\n"}
+${idealOutline}${body || "\n(no findings)\n"}
 How to use this research:
 - Do NOT search the web. Use only these findings and the student's own text.
 - Report every fact-check: credit correct facts, correct outdated or wrong ones (in fact_errors if wrong).
 - In current_affairs_feedback: list every fact-check under you_used; every MUST-USE and USEFUL finding the answer lacks under add; OPTIONAL ones under more. A finding may also appear as a fix in the answer review.
 - For each add item, how_to_link shows how the development supports the point it goes with.
-- Only MUST-USE findings can make an item critical in the answer review.
+- Only MUST-USE findings can raise an item's severity for missing evidence, and only up to high. Missing evidence alone never makes an item critical, unless that evidence is itself what the question asks for (for example, it asks for data, examples, the current status or recent developments). Critical stays for a key demand that is missing, wrong, or answered with a different idea.
 - A finding about a lasting body, standard or framework (for example a convention, regulator or law) can also be a mark booster in the verdict.
 - Keep each finding's status exactly as given; never call a proposal adopted, and never add claims the finding does not make.
+- Copy every number with what it measures, what it is credited to and its date, exactly as the finding states it. A rate of total change is not the share of one cause. Never add "record", "first", "highest", "worst" or a cause that the finding does not state. If you are unsure, quote the finding's own words.
+- Each MUST-USE finding the answer lacks goes in current_affairs_feedback.add at "must have" (never lower).
+- These findings replace Steps 1 to 2.5 and any instruction to search: do not list findings of your own, and do not use recent facts from memory that are not here.
 - If you leave a MUST-USE finding unused, say where it should go.`;
 }
 

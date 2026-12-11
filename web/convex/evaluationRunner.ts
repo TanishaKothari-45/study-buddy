@@ -12,6 +12,7 @@ import {
 } from "./evaluation/prompts";
 import { EVALUATION_RESPONSE_SCHEMA, checkEvaluation } from "./evaluation/outputSchema";
 import { type Research, researchForGradingPrompt, runResearch, todayInIndia } from "./research";
+import { type FactCorrection, factCheckFeedback } from "./factCheck";
 
 // gemini-2.5-pro is closed to new API users; Google recommends gemini-3.8-flash.
 // Override with GEMINI_MODEL_PRO on the Convex deployment.
@@ -84,6 +85,9 @@ export const run = internalAction({
       let research: Research | undefined;
       // How many words the student actually wrote, counted when reading the page.
       let wordsWritten: number | null = null;
+      // The question and the student's main points as read off the page, reused by the final fact check.
+      let readQuestion = "";
+      let readAnswerPoints: string[] = [];
       const anthropicKey = (process.env.ANTHROPIC_API_KEY ?? "").trim().replace(/^["']|["']$/g, "");
       if (!anthropicKey) {
         research = { status: "skipped", today: todayInIndia(), note: "ANTHROPIC_API_KEY isn't set, so Gemini searched Google itself." };
@@ -127,6 +131,8 @@ export const run = internalAction({
           const question = evaluation.providedQuestion?.trim() || (read.question ?? "").trim();
           const marks = evaluation.marks ?? read.marks ?? null;
           const answerPoints = Array.isArray(read.answer_points) ? read.answer_points.slice(0, 15) : [];
+          readQuestion = question;
+          readAnswerPoints = answerPoints;
           research = question
             ? await runResearch({ question, marks, answerPoints, gsPaper: evaluation.gsPaper, apiKey: anthropicKey })
             : { status: "skipped", today: todayInIndia(), note: "Couldn't read the question from the page, so Gemini searched Google itself." };
@@ -234,6 +240,23 @@ export const run = internalAction({
         }
         if (problems.length > 0) console.warn(`Evaluation ${evaluationId}: still incomplete after re-ask`, problems);
       }
+
+      // 5. Final accuracy pass: Claude checks every fact against the findings and fixes
+      // self-contradictions with exact text replacements (nothing is removed).
+      let factCorrections: FactCorrection[] | undefined;
+      let factCheckError: string | undefined;
+      if (anthropicKey) {
+        const checked = await factCheckFeedback({
+          feedback: parsed.feedback,
+          question: evaluation.providedQuestion || readQuestion || parsed.question,
+          answerPoints: readAnswerPoints,
+          research: useResearch ? research : undefined,
+          apiKey: anthropicKey,
+        });
+        parsed = { ...parsed, feedback: checked.feedback };
+        factCorrections = checked.corrections;
+        factCheckError = checked.error;
+      }
       await ctx.runMutation(internal.evaluations.complete, {
         evaluationId,
         evaluatorModel,
@@ -247,6 +270,8 @@ export const run = internalAction({
           marks: parsed.marks,
           paper_and_subject_identification: parsed.paper_and_subject_identification,
           format_problems: problems.length ? problems : undefined,
+          fact_corrections: factCorrections,
+          fact_check_error: factCheckError,
           success: true,
         },
       });
