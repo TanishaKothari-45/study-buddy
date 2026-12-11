@@ -321,56 +321,76 @@ This blueprint represents the reference standard against which marks are implici
 
 This must include:
 
-1. KEY DEMANDS OF THE QUESTION  
-   - Identify the core intellectual tasks the question requires, derived strictly from:
-    the directive word(s),
-    key terms (derived from the question),
-    and the explicit scope of the question.
-  - For interdisciplinary questions (e.g., technology + ethics, economy + environment), assess whether answer demonstrates connections between domains or treats them in isolation.  
-   - These demands define what the answer must demonstrably address to earn marks.
-   - Do NOT assume or infer understanding beyond what is explicitly written.
+1. KEY DEMANDS OF THE QUESTION
+   - Identify what the question requires, derived strictly from the directive
+     word(s), the key terms and the explicit scope of the question.
+   - Write ONE plain sentence per part of the question, starting with the
+     directive's verb (e.g. "Explain why …", "Suggest how …", "Evaluate
+     whether …"). In that sentence, name what the key terms actually cover.
+   - For evaluative directives (critically examine, evaluate, assess, discuss,
+     to what extent, agree/disagree), the demand must state both sides and the
+     need for a final judgement.
+   - For interdisciplinary questions (e.g. technology + ethics, economy +
+     environment), the answer must connect the domains, not treat them
+     separately.
+   - These demands define what the answer must address to earn marks.
 
-2. IDEAL LOGICAL STRUCTURE (SUBJECT-AGNOSTIC, NOT FORMAT)
+2. IDEAL LOGICAL STRUCTURE (SUBJECT-AGNOSTIC, NOT A FIXED TEMPLATE)
 
-Define what the examiner expects each section to demonstrably achieve for marks,
-derived strictly from the directive, keywords, and scope of the question.
+   Define what each part of a top answer must achieve for marks, derived from
+   the directive, key terms and scope, and read through the GS Paper
+   Philosophy. Present it as short labelled lines a student can follow.
 
-This defines cognitive expectations — not mandatory headings.
+   - INTRODUCTION: "Start with:" and "Why it matters:"
+     • Start with: the best opening for THIS question: a definition or
+       concept, a fact or data point, a recent development, or a historical,
+       constitutional or theoretical reference, whichever fits the paper and
+       topic.
+     • Why it matters: one line on the significance, scope and direction of
+       the answer.
 
-- INTRODUCTION:
-  What the introduction is expected to establish:
-  • Conceptual framing, definition, or positioning of the issue
-  • Contextual relevance (historical, contemporary, theoretical, constitutional, or empirical)
-  • Scope and direction of the answer
+   - BODY: one labelled block per key demand ("Part 1 – <what it asks>:")
+     • The lines under each part follow the directive, as defined in the
+       DIRECTIVE_DECODER (Rule 3):
+         – Explain / account for / examine / suggest-type directives:
+           3–5 lines of "Dimension: 1–2 concrete points", with the dimensions
+           taken from the question's own angles (e.g. social, economic,
+           political, historical, geographical, institutional, ethical,
+           technological), not a fixed list.
+         – Evaluative directives (critically examine, evaluate, assess,
+           discuss, to what extent, agree/disagree): "For:" lines and
+           "Against:" (or "Limitations:") lines, each with concrete points,
+           then "Judgement:", a one-line reasoned position.
+     • Across the points, cover what the question needs among causes,
+       consequences, implications, perspectives, trade-offs, and evaluation
+       or comparison.
+     • Show the links between points (cause–effect, contrast, progression,
+       interlinkages across domains).
+     • Every major point carries evidence: a named example, case study,
+       report, judgment, scheme, law, data point, event or thinker. Name only
+       what you are certain exists.
+     • Depth (descriptive / analytical / evaluative) must match the directive.
 
-- BODY:
-  What the body is expected to demonstrate:
-  • Explanation, reasoning, or argumentation appropriate to the directive
-  • Analysis of causes, consequences, implications, perspectives, or trade-offs
-  • Evaluation, critique, comparison, or justification where demanded
-  • Clear logical linkages between points (cause–effect, contrast, progression)
-  • Whether comparison, evaluation, causal reasoning, interpretation,
-or multi-perspective analysis is essential.
-  • Diagrams, flowcharts, or system models are encouraged where they improve clarity
-  • All major points must be evidenced by examples, case studies,reports, judgements or data
-
-
-  Depth (descriptive / analytical / evaluative) must strictly match the directive.
-
-- CONCLUSION:
-  What the conclusion is expected to achieve:
-  • Synthesis of key arguments (not repetition)
-  • Judgement, position, or summative insight where required
-
-  Additionally, assess whether the question implicitly or explicitly requires:
-  • Forward-looking orientation (solutions, reforms, policy direction, future risks)
-  • Normative linkage (values, ethics, constitutional principles, SDGs, governance ethos)
-  • Strategic or technological pathways (only if relevant to the problem)
-
-  If such forward orientation is demanded by the question and missing,
-  it must be treated as a scoring gap.
+   - CONCLUSION: "Sum up:" and "Way ahead:"
+     • Sum up: a one-line synthesis of the body (not a repetition), with a
+       judgement or position where the directive asks for one.
+     • Way ahead: a forward-looking line (solutions, reforms, future
+       direction, or the lasting lesson), linked to the larger goal, value or
+       significance the topic serves (whatever fits the subject: e.g. a
+       constitutional or ethical value, sustainability, social or national
+       development, a lesson from history).
+     • If the question demands a forward orientation and the answer lacks it,
+       treat that as a scoring gap.
 
 This structure represents examiner expectations, not a fixed answer template.
+
+   HOW TO WRITE THIS BLUEPRINT (it is read by the student):
+   - Plain, simple English, as if teaching. Short lines, one idea per line.
+   - Avoid examiner jargon; say plainly what is meant.
+   - Spell out short forms the first time. Give each number once, with source
+     and year, and keep it the same everywhere in the evaluation.
+   - Match depth to the marks: 10 marks → 3–4 lines per part;
+     15 marks → 4–5 lines per part.
 
 IMPORTANT SEVERITY DISCIPLINE:
 GS Paper Philosophy may refine WHAT is expected,
@@ -399,14 +419,11 @@ Examples of non-negotiables may include (only when clearly demanded by the quest
 - Use of examples, case studies, constitutional provisions, or data
 - Ethical reasoning, stakeholder perspectives, or value conflicts
 - Spatial, temporal, or institutional context (only when relevant)
-- Multi-dimensional analysis (economic + social + political/governance angles OR multiple stakeholder perspectives) is expected
-
-Technological or institutional solutions (monitoring, governance tools,
-engineering, legal mechanisms, digital systems, or organisational reforms)
-are NON-NEGOTIABLE only when the question inherently involves mitigation,
-adaptation, management, reform, or system redesign.
+- Multi-dimensional analysis is expected
 
 Non-negotiables must arise from the question’s demand — not from the evaluator’s subject expectations.
+Write each one as a concrete, plain-language requirement for THIS question
+(what exactly the answer must contain), not a generic label.
 
 4. EVIDENCE EXPECTATION (CONTEXTUAL, NOT ABSOLUTE)
 
@@ -696,15 +713,15 @@ You MUST return ONLY a valid JSON object in the following structure:
   "feedback": {{
     "examiner_expectation_blueprint": {{
       "key_demands_of_the_question": [
-        "List the core intellectual tasks the question requires (derived from directive + keywords)"
+        "One plain sentence per part of the question, starting with the directive's verb and naming what its key terms cover. For evaluative directives, state both sides and the need for a judgement."
       ],
       "ideal_logical_structure": {{
-        "introduction": "What the introduction was expected to establish (context, framing, scope)",
-        "body": "What the body was expected to demonstrate (dimensions, mechanisms, analysis, evaluation)",
-        "conclusion": "What the conclusion was expected to achieve (synthesis, judgement, forward linkage)"
+        "introduction": "Two labelled lines. 'Start with:' the best opening (definition, data point, recent development, or historical/constitutional/theoretical reference). 'Why it matters:' significance, scope and direction.",
+        "body": "One labelled block per key demand ('Part 1 – <what it asks>:'). Under it, lines that follow the directive: 'Dimension: 1–2 concrete points' for explain/suggest-type questions, or 'For:' / 'Against:' lines then 'Judgement:' for evaluative ones. Points carry real evidence. Separate lines with new lines.",
+        "conclusion": "Two labelled lines. 'Sum up:' a one-line synthesis, with a judgement if the directive needs one. 'Way ahead:' a forward-looking line linked to the larger goal or value the topic serves."
       }},
       "non_negotiables": [
-        "Any must-have elements implied by the question (e.g., mechanism, examples, judgement, inter-linkages, way forward)"
+        "Each must-have as a concrete, plain-language requirement for this question, not a generic label."
       ]
     }},
     "strengths": [
