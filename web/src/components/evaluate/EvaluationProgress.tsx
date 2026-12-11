@@ -47,7 +47,7 @@ export function EvaluationProgress({
             className="overflow-hidden rounded-2xl border border-ev-border bg-ev-surface shadow-sm"
         >
             {/* Answer sheet being "scanned" */}
-            <div className="relative flex h-36 items-center justify-center overflow-hidden border-b border-ev-border bg-ev-subtle">
+            <div className="relative flex h-32 items-center sm:h-36 justify-center overflow-hidden border-b border-ev-border bg-ev-subtle">
                 <div className="relative h-24 w-20 rounded-md bg-ev-surface shadow-sm ring-1 ring-ev-border">
                     <div className="space-y-1.5 p-2.5">
                         {[90, 70, 85, 60, 80, 50].map((w, i) => (
@@ -65,7 +65,7 @@ export function EvaluationProgress({
                 )}
             </div>
 
-            <div className="p-6">
+            <div className="p-5 sm:p-6">
                 <div className="mb-5 flex items-baseline justify-between">
                     <p className="text-base font-semibold text-ev-text">Evaluating your answer</p>
                     {elapsed && <span className="font-mono text-xs tabular-nums text-ev-muted">{elapsed}</span>}

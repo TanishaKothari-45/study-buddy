@@ -83,6 +83,7 @@ export function Sidebar() {
     // Clear loading state when pathname changes (navigation complete)
     useEffect(() => {
         setNavigatingTo(null);
+        setIsOpen(false); // close the mobile menu after navigating
     }, [pathname]);
 
     return (

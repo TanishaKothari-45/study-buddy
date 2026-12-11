@@ -59,6 +59,8 @@ function EvaluatePageInner() {
         }
         setError(null);
         setUploading(true);
+        // On phones the form hides and the progress card takes its place.
+        document.querySelector("main")?.scrollTo({ top: 0, behavior: "smooth" });
         setEvaluationId(null);
         try {
             const uploaded = await Promise.all(
@@ -93,11 +95,11 @@ function EvaluatePageInner() {
     const stage: EvaluationStage = uploading ? "uploading" : ((evaluation?.stage as EvaluationStage | null) ?? "uploading");
 
     return (
-        <div className="mx-auto max-w-7xl px-4 py-8 md:px-8">
+        <div className="mx-auto max-w-7xl px-4 pb-10 pt-6 md:px-8 md:pt-8">
             <motion.header
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
-                className="mb-8 flex flex-wrap items-end justify-between gap-4"
+                className="mb-6 flex flex-wrap items-end justify-between gap-4 md:mb-8"
             >
                 <div>
                     <p className="mb-1 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-ev-accent">
@@ -122,7 +124,7 @@ function EvaluatePageInner() {
 
             <div className="grid gap-6 lg:grid-cols-[380px_minmax(0,1fr)] lg:items-start">
                 {/* Left: upload + history */}
-                <aside className="space-y-6 lg:sticky lg:top-6">
+                <aside className={cn("space-y-6 lg:sticky lg:top-6 lg:block", (uploading || evaluationId) && "hidden")}>
                     <motion.form
                         onSubmit={handleSubmit}
                         initial={{ opacity: 0, y: 12 }}
@@ -154,7 +156,7 @@ function EvaluatePageInner() {
                                 disabled={running}
                                 onChange={(e) => setQuestion(e.target.value)}
                                 placeholder="Paste the question, or leave blank and we'll read it from your sheet."
-                                className="w-full resize-none rounded-lg border border-ev-border bg-ev-bg px-3 py-2 text-sm text-ev-text placeholder:text-ev-muted/60 transition-shadow focus:border-ev-accent focus:outline-none focus:ring-2 focus:ring-ev-accent/20 disabled:opacity-60"
+                                className="w-full resize-none rounded-lg border border-ev-border bg-ev-bg px-3 py-2 text-base sm:text-sm text-ev-text placeholder:text-ev-muted/60 transition-shadow focus:border-ev-accent focus:outline-none focus:ring-2 focus:ring-ev-accent/20 disabled:opacity-60"
                             />
                         </div>
 
@@ -175,11 +177,12 @@ function EvaluatePageInner() {
                             )}
                         </AnimatePresence>
 
+                        <div className="sticky bottom-0 -mx-5 -mb-5 rounded-b-2xl border-t border-ev-border bg-ev-surface/95 px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-4 backdrop-blur sm:static sm:m-0 sm:border-0 sm:bg-transparent sm:p-0 sm:backdrop-blur-none">
                         <motion.button
                             type="submit"
                             disabled={running || files.length === 0}
                             whileTap={{ scale: 0.98 }}
-                            className="flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-ev-accent text-sm font-semibold text-white shadow-sm transition-colors hover:bg-ev-accent-hover disabled:cursor-not-allowed disabled:opacity-50"
+                            className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-ev-accent text-sm font-semibold text-white shadow-sm transition-colors hover:bg-ev-accent-hover disabled:cursor-not-allowed disabled:opacity-50"
                         >
                             {running ? (
                                 <>
@@ -189,6 +192,12 @@ function EvaluatePageInner() {
                                 <>Evaluate answer</>
                             )}
                         </motion.button>
+                        {files.length > 0 && !running && (
+                            <p className="mt-2 text-center text-xs text-ev-muted sm:hidden">
+                                {files.length} page{files.length > 1 ? "s" : ""} ready · usually takes 1–2 minutes
+                            </p>
+                        )}
+                        </div>
                     </motion.form>
 
                     {history && history.length > 0 && (
@@ -290,7 +299,7 @@ function EvaluatePageInner() {
                                 initial={{ opacity: 0, y: 12 }}
                                 animate={{ opacity: 1, y: 0 }}
                                 exit={{ opacity: 0 }}
-                                className="flex min-h-[420px] flex-col items-center justify-center rounded-2xl border border-dashed border-ev-border bg-ev-subtle/50 p-10 text-center"
+                                className="hidden min-h-[420px] flex-col lg:flex items-center justify-center rounded-2xl border border-dashed border-ev-border bg-ev-subtle/50 p-10 text-center"
                             >
                                 <motion.div
                                     animate={{ y: [0, -6, 0] }}

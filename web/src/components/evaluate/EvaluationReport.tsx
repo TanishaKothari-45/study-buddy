@@ -64,7 +64,7 @@ function Stat({ value, label, tone }: { value: number; label: string; tone: "suc
         warning: "text-ev-warning bg-ev-warning/10",
     }[tone];
     return (
-        <div className={cn("flex-1 rounded-xl px-4 py-3", toneClass)}>
+        <div className={cn("rounded-xl px-3 py-2.5 sm:px-4 sm:py-3", toneClass)}>
             <motion.p
                 initial={{ opacity: 0, scale: 0.8 }}
                 animate={{ opacity: 1, scale: 1 }}
@@ -73,7 +73,7 @@ function Stat({ value, label, tone }: { value: number; label: string; tone: "suc
             >
                 {value}
             </motion.p>
-            <p className="text-xs font-medium opacity-80">{label}</p>
+            <p className="text-[11px] font-medium leading-tight opacity-80 sm:text-xs">{label}</p>
         </div>
     );
 }
@@ -103,7 +103,7 @@ function Section({
                 type="button"
                 onClick={() => setOpen((o) => !o)}
                 aria-expanded={open}
-                className="flex w-full items-center gap-3 px-5 py-4 text-left transition-colors hover:bg-ev-subtle/60"
+                className="flex min-h-[56px] w-full items-center gap-3 px-4 py-3.5 text-left sm:px-5 sm:py-4 transition-colors hover:bg-ev-subtle/60"
             >
                 <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-ev-accent/10 text-ev-accent">
                     <Icon className="h-4 w-4" />
@@ -130,7 +130,7 @@ function Section({
                         exit={{ height: 0, opacity: 0 }}
                         transition={{ duration: 0.25, ease: "easeInOut" }}
                     >
-                        <div className="border-t border-ev-border px-5 py-5 text-sm leading-relaxed text-ev-text">{children}</div>
+                        <div className="border-t border-ev-border px-4 py-4 text-sm sm:px-5 sm:py-5 leading-relaxed text-ev-text">{children}</div>
                     </motion.div>
                 )}
             </AnimatePresence>
@@ -186,7 +186,7 @@ export function EvaluationReport({ result }: { result: AnyRecord }) {
         >
             {/* Summary */}
             <motion.div variants={item} className="overflow-hidden rounded-2xl border border-ev-border bg-ev-surface shadow-sm">
-                <div className="bg-gradient-to-br from-ev-accent/10 via-transparent to-transparent p-6">
+                <div className="bg-gradient-to-br from-ev-accent/10 via-transparent to-transparent p-4 sm:p-6">
                     <div className="mb-3 flex flex-wrap gap-2">
                         {id.gs_paper && <Chip tone="accent">{id.gs_paper}</Chip>}
                         {(id.subject_domain || id.primary_domain) && <Chip>{id.subject_domain || id.primary_domain}</Chip>}
@@ -195,11 +195,11 @@ export function EvaluationReport({ result }: { result: AnyRecord }) {
                         {result.word_count && <Chip>{result.word_count} words</Chip>}
                     </div>
                     <p className="text-xs font-medium uppercase tracking-wide text-ev-muted">Question</p>
-                    <h2 className="mt-1 text-lg font-semibold leading-snug text-ev-text">
+                    <h2 className="mt-1 text-base font-semibold leading-snug text-ev-text sm:text-lg">
                         {result.question || "Question read from your answer sheet"}
                     </h2>
                 </div>
-                <div className="flex gap-3 border-t border-ev-border p-4">
+                <div className="grid grid-cols-3 gap-2 border-t border-ev-border p-3 sm:gap-3 sm:p-4">
                     <Stat value={strengths.length} label="Strengths" tone="success" />
                     <Stat value={gaps.length} label="Critical gaps" tone="danger" />
                     <Stat value={highCount} label="High-severity notes" tone="warning" />
@@ -210,7 +210,7 @@ export function EvaluationReport({ result }: { result: AnyRecord }) {
             {(asText(fb.overall_assessment) || asText(fb.strategy_tip)) && (
                 <motion.div variants={item} className="grid gap-4 md:grid-cols-5">
                     {asText(fb.overall_assessment) && (
-                        <div className="rounded-2xl border border-ev-border bg-ev-surface p-5 shadow-sm md:col-span-3">
+                        <div className="rounded-2xl border border-ev-border bg-ev-surface p-4 shadow-sm sm:p-5 md:col-span-3">
                             <p className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-ev-muted">
                                 <MessageSquareQuote className="h-4 w-4 text-ev-accent" /> Examiner&apos;s verdict
                             </p>
@@ -230,7 +230,7 @@ export function EvaluationReport({ result }: { result: AnyRecord }) {
 
             {/* Strengths and gaps */}
             <motion.div variants={item} className="grid gap-4 md:grid-cols-2">
-                <div className="rounded-2xl border border-ev-border bg-ev-surface p-5 shadow-sm">
+                <div className="rounded-2xl border border-ev-border bg-ev-surface p-4 shadow-sm sm:p-5">
                     <p className="mb-3 flex items-center gap-2 text-sm font-semibold text-ev-text">
                         <ThumbsUp className="h-4 w-4 text-ev-success" /> What worked
                     </p>
@@ -240,7 +240,7 @@ export function EvaluationReport({ result }: { result: AnyRecord }) {
                         <p className="text-sm italic text-ev-muted">No clear strengths identified.</p>
                     )}
                 </div>
-                <div className="rounded-2xl border border-ev-border bg-ev-surface p-5 shadow-sm">
+                <div className="rounded-2xl border border-ev-border bg-ev-surface p-4 shadow-sm sm:p-5">
                     <p className="mb-3 flex items-center gap-2 text-sm font-semibold text-ev-text">
                         <AlertTriangle className="h-4 w-4 text-ev-danger" /> Critical gaps and fixes
                     </p>
@@ -277,7 +277,7 @@ export function EvaluationReport({ result }: { result: AnyRecord }) {
                                     type="button"
                                     onClick={() => setSeverityFilter(s)}
                                     className={cn(
-                                        "rounded-full px-3 py-1 text-xs font-medium transition-colors",
+                                        "rounded-full px-3 py-1.5 text-xs font-medium transition-colors",
                                         severityFilter === s
                                             ? "bg-ev-accent text-white"
                                             : "bg-ev-subtle text-ev-muted hover:text-ev-text",
@@ -300,7 +300,7 @@ export function EvaluationReport({ result }: { result: AnyRecord }) {
                                         animate={{ opacity: 1, scale: 1 }}
                                         exit={{ opacity: 0, scale: 0.98 }}
                                         transition={{ duration: 0.18 }}
-                                        className="relative overflow-hidden rounded-xl border border-ev-border bg-ev-bg p-4 pl-5"
+                                        className="relative overflow-hidden rounded-xl border border-ev-border bg-ev-bg p-3.5 pl-4.5 sm:p-4 sm:pl-5"
                                     >
                                         <span className={cn("absolute inset-y-0 left-0 w-1", sev.bar)} />
                                         <div className="mb-2 flex flex-wrap items-center gap-2">
