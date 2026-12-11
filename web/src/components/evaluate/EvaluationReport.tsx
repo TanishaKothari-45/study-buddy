@@ -24,6 +24,7 @@ import { cn } from "@/lib/utils";
 import { blueprintLines } from "@/lib/blueprintLines";
 import { CountUp, Highlight, ScoreRing } from "@/components/evaluate/motion";
 import { MarginNote, PhotoStrip, usePhotoBox } from "@/components/evaluate/PhotoStrip";
+import { quoteFromWhere } from "@convex/evaluation/lineBoxes";
 
 /* The result shape comes from the evaluator (see convex/evaluation/prompts.ts).
    The model can leave fields out, so everything here is read defensively. */
@@ -327,6 +328,36 @@ function FactQuote({ f }: { f: AnyRecord }) {
     );
 }
 
+function PresentationQuote({ p }: { p: AnyRecord }) {
+    const photo = usePhotoBox(p.you_wrote);
+    if (photo) {
+        return (
+            <div className="space-y-1.5">
+                <SeverityTag severity={asText(p.severity)} />
+                <PhotoStrip url={photo.url} box={photo.box} alt={`You wrote: ${asText(p.you_wrote)}`} />
+            </div>
+        );
+    }
+    return (
+        <div className="flex flex-wrap items-center gap-2">
+            <SeverityTag severity={asText(p.severity)} />
+            {asText(p.you_wrote) && <span className="italic text-ev-muted">“{p.you_wrote}”</span>}
+        </div>
+    );
+}
+
+/** Current affairs: the place on the student's page where a development should go. */
+function AddHereStrip({ where }: { where: unknown }) {
+    const photo = usePhotoBox(quoteFromWhere(where));
+    if (!photo) return null;
+    return (
+        <div className="mb-2 space-y-1">
+            <PhotoStrip url={photo.url} box={photo.box} alt={`Add it near: ${quoteFromWhere(where)}`} />
+            <MarginNote className="block">Add this here ↓</MarginNote>
+        </div>
+    );
+}
+
 function ReviewItem({ it, isTop }: { it: AnyRecord; isTop: boolean }) {
     const st = STATUS_STYLE[String(it.status)] ?? STATUS_STYLE.weak;
     const Icon = st.icon;
@@ -560,6 +591,7 @@ function CurrentAffairs({ ca }: { ca: AnyRecord }) {
                             <ul className="space-y-3">
                                 {add.map((a, i) => (
                                     <li key={i} className="rounded-lg border border-ev-border p-3">
+                                        <AddHereStrip where={a.where} />
                                         <div className="flex flex-wrap items-start gap-2">
                                             <LevelChip level={asText(a.level)} />
                                             <p className="font-medium text-ev-text">
@@ -1055,10 +1087,7 @@ export function EvaluationReport({ result }: { result: AnyRecord }) {
                     <div className="divide-y divide-ev-border">
                         {presentation.map((pItem, i) => (
                             <div key={i} className="space-y-1.5 py-3 text-sm">
-                                <div className="flex flex-wrap items-center gap-2">
-                                    <SeverityTag severity={asText(pItem.severity)} />
-                                    {asText(pItem.you_wrote) && <span className="italic text-ev-muted">“{pItem.you_wrote}”</span>}
-                                </div>
+                                <PresentationQuote p={pItem} />
                                 {asText(pItem.comment) && <p className="text-ev-text/90">{pItem.comment}</p>}
                                 {asText(pItem.fix) && (
                                     <p className="text-ev-text/90">

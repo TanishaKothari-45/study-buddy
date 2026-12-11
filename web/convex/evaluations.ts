@@ -126,7 +126,8 @@ export const get = query({
       judgeModel: admin ? (evaluation.judgeModel ?? null) : null,
       judge: admin ? (evaluation.judge ?? null) : null,
       judgeError: admin ? (evaluation.judgeError ?? null) : null,
-      research: evaluation.research ?? null,
+      // What the research step found and searched: an internal view, admins only.
+      research: admin ? (evaluation.research ?? null) : null,
       batchId: evaluation.batchId ?? null,
       questionNumber: evaluation.questionNumber ?? null,
       files,

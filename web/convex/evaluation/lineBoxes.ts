@@ -15,6 +15,17 @@ export function quoteKey(q: unknown): string {
   return typeof q === "string" ? q.replace(/\s+/g, " ").trim() : "";
 }
 
+/**
+ * The student's line quoted inside a current-affairs "where", e.g.
+ * 'next to your line: "Dry soil has less water…"' or "Part 2 > under 'Changes in snow cover'".
+ * Returns the longest quoted piece, or "" when the place isn't a quote.
+ */
+export function quoteFromWhere(where: unknown): string {
+  if (typeof where !== "string") return "";
+  const found = [...where.matchAll(/["“‘']([^"”’']{3,})["”’']/g)].map((m) => quoteKey(m[1]));
+  return found.sort((a, b) => b.length - a.length)[0] ?? "";
+}
+
 type Rec = Record<string, unknown>;
 const isRec = (x: unknown): x is Rec => typeof x === "object" && x !== null && !Array.isArray(x);
 
@@ -35,6 +46,8 @@ export function collectQuotes(feedback: unknown, max = 40): string[] {
   }
   for (const f of Array.isArray(feedback.fact_errors) ? feedback.fact_errors : []) if (isRec(f)) add(f.you_wrote);
   for (const p of Array.isArray(feedback.presentation) ? feedback.presentation : []) if (isRec(p)) add(p.you_wrote);
+  const ca = feedback.current_affairs_feedback;
+  if (isRec(ca)) for (const a of Array.isArray(ca.add) ? ca.add : []) if (isRec(a)) add(quoteFromWhere(a.where));
   return [...out];
 }
 
