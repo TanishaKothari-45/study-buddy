@@ -9,7 +9,7 @@
  *
  *   npx convex run experiments:comparePlans '{"count": 3}'
  *
- * Costs roughly ₹10 per question (three plans plus the blind comparison).
+ * Costs roughly ₹30 per question (four plans plus the blind comparison).
  */
 
 import Anthropic from "@anthropic-ai/sdk";
