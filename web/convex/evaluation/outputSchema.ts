@@ -212,7 +212,7 @@ export function checkEvaluation(feedback: unknown): string[] {
       if (!["critical", "high", "medium", "low"].includes(text(it.severity))) {
         problems.push(`${name} / ${el}: a ${status} item needs a severity.`);
       }
-      if (!text(it.fix)) problems.push(`${name} / ${el}: a ${status} item needs a fix.`);
+      if (status === "missing" && !text(it.fix)) problems.push(`${name} / ${el}: a missing item needs a fix.`);
       const lines = Array.isArray(it.your_lines) ? it.your_lines : [];
       if (status === "weak" && lines.length === 0) {
         problems.push(`${name} / ${el}: a weak item must list the student line that shows the weakness.`);

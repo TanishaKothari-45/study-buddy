@@ -245,7 +245,7 @@ function YourLine({ line }: { line: AnyRecord }) {
     );
 }
 
-function ReviewItem({ it }: { it: AnyRecord }) {
+function ReviewItem({ it, isTop }: { it: AnyRecord; isTop: boolean }) {
     const st = STATUS_STYLE[String(it.status)] ?? STATUS_STYLE.weak;
     const Icon = st.icon;
     const covered = it.status === "covered";
@@ -257,9 +257,13 @@ function ReviewItem({ it }: { it: AnyRecord }) {
                 <div className="flex flex-wrap items-center gap-2">
                     <p className={cn("font-semibold", covered ? "text-ev-muted" : "text-ev-text")}>{asText(it.element) || st.label}</p>
                     {!covered && <SeverityTag severity={asText(it.severity)} />}
+                    {isTop && (
+                        <span className="rounded-full bg-ev-accent/15 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-ev-accent">Top fix</span>
+                    )}
                 </div>
-                {!covered && asText(it.comment) && <p className="text-sm text-ev-text/90">{it.comment}</p>}
-                {!covered && asText(it.fix) && (
+                {/* With the student's lines listed, the comment and fix live on those lines only. */}
+                {!covered && lines.length === 0 && asText(it.comment) && <p className="text-sm text-ev-text/90">{it.comment}</p>}
+                {!covered && lines.length === 0 && asText(it.fix) && (
                     <p className="text-sm text-ev-text/90">
                         <span className="font-semibold text-ev-success">Fix: </span>
                         {it.fix}
@@ -295,7 +299,7 @@ function GroupSummary({ text }: { text: string }) {
     );
 }
 
-function AnswerVsIdeal({ groups }: { groups: AnyRecord[] }) {
+function AnswerVsIdeal({ groups, top }: { groups: AnyRecord[]; top: Set<AnyRecord> }) {
     return (
         <div className="space-y-6">
             {groups.map((g, gi) => (
@@ -304,7 +308,7 @@ function AnswerVsIdeal({ groups }: { groups: AnyRecord[] }) {
                     {asText(g.summary) && <GroupSummary text={g.summary} />}
                     <div className="mt-1 divide-y divide-ev-border">
                         {asArray<AnyRecord>(g.items).map((it, i) => (
-                            <ReviewItem key={i} it={it} />
+                            <ReviewItem key={i} it={it} isTop={top.has(it)} />
                         ))}
                     </div>
                 </div>
@@ -348,13 +352,15 @@ function VisualFeedback({ value }: { value: unknown }) {
 
 const SEVERITY_RANK: Record<string, number> = { critical: 0, high: 1, medium: 2, low: 3 };
 
-/** The few fixes that matter most: critical first, then high. */
-function topFixes(groups: AnyRecord[], n = 3): AnyRecord[] {
-    return groups
-        .flatMap((g) => asArray<AnyRecord>(g.items))
-        .filter((it) => it.status !== "covered" && asText(it.fix) && (it.severity === "critical" || it.severity === "high"))
-        .sort((a, b) => (SEVERITY_RANK[a.severity] ?? 9) - (SEVERITY_RANK[b.severity] ?? 9))
-        .slice(0, n);
+/** The few points that matter most: critical first, then high. Marked "Top fix" in the review. */
+function topFixes(groups: AnyRecord[], n = 3): Set<AnyRecord> {
+    return new Set(
+        groups
+            .flatMap((g) => asArray<AnyRecord>(g.items))
+            .filter((it) => it.status !== "covered" && (it.severity === "critical" || it.severity === "high"))
+            .sort((a, b) => (SEVERITY_RANK[a.severity] ?? 9) - (SEVERITY_RANK[b.severity] ?? 9))
+            .slice(0, n),
+    );
 }
 
 /* ── The report ───────────────────────────────────────────────── */
@@ -383,7 +389,7 @@ export function EvaluationReport({ result }: { result: AnyRecord }) {
     const criticalCount = reviewItems.filter((it) => it.status !== "covered" && it.severity === "critical").length;
     const missingCount = reviewItems.filter((it) => it.status === "missing").length;
     const weakCount = reviewItems.filter((it) => it.status === "weak").length;
-    const fixes = merged ? topFixes(review) : [];
+    const top = merged ? topFixes(review) : new Set<AnyRecord>();
     const factErrors = asArray<AnyRecord>(fb.fact_errors);
     const presentation = asArray<AnyRecord>(fb.presentation);
 
@@ -449,7 +455,7 @@ export function EvaluationReport({ result }: { result: AnyRecord }) {
             )}
 
             {/* Strengths and gaps */}
-            <motion.div variants={item} className="grid gap-4 md:grid-cols-2">
+            <motion.div variants={item} className={cn("grid gap-4", !merged && "md:grid-cols-2")}>
                 <div className="rounded-2xl border border-ev-border bg-ev-surface p-4 shadow-sm sm:p-5">
                     <p className="mb-3 flex items-center gap-2 text-sm font-semibold text-ev-text">
                         <ThumbsUp className="h-4 w-4 text-ev-success" /> What worked
@@ -460,27 +466,12 @@ export function EvaluationReport({ result }: { result: AnyRecord }) {
                         <p className="text-sm italic text-ev-muted">No clear strengths identified.</p>
                     )}
                 </div>
+                {!merged && (
                 <div className="rounded-2xl border border-ev-border bg-ev-surface p-4 shadow-sm sm:p-5">
                     <p className="mb-3 flex items-center gap-2 text-sm font-semibold text-ev-text">
-                        <AlertTriangle className="h-4 w-4 text-ev-danger" /> {merged ? "Top fixes" : "Critical gaps and fixes"}
+                        <AlertTriangle className="h-4 w-4 text-ev-danger" /> Critical gaps and fixes
                     </p>
-                    {merged ? (
-                        fixes.length ? (
-                            <ol className="space-y-3">
-                                {fixes.map((it, i) => (
-                                    <li key={i} className="rounded-lg bg-ev-subtle p-3 text-sm">
-                                        <div className="mb-1 flex flex-wrap items-center gap-2">
-                                            <span className="font-semibold text-ev-text">{asText(it.element)}</span>
-                                            <SeverityTag severity={asText(it.severity)} />
-                                        </div>
-                                        <p className="text-ev-text/90">{it.fix}</p>
-                                    </li>
-                                ))}
-                            </ol>
-                        ) : (
-                            <p className="text-sm italic text-ev-muted">No critical or high-priority fixes.</p>
-                        )
-                    ) : gaps.length ? (
+                    {gaps.length ? (
                         <div className="space-y-3">
                             {gaps.map((g, i) => (
                                 <div key={i} className="rounded-lg bg-ev-subtle p-3">
@@ -498,12 +489,54 @@ export function EvaluationReport({ result }: { result: AnyRecord }) {
                         <p className="text-sm italic text-ev-muted">No critical gaps identified.</p>
                     )}
                 </div>
+                )}
             </motion.div>
+
+            {/* Examiner blueprint */}
+            {(asArray(blueprint.key_demands_of_the_question).length > 0 || structure.introduction || asArray(blueprint.non_negotiables).length > 0) && (
+                <Section icon={Target} title="What the examiner expected" subtitle="The blueprint a top answer follows" defaultOpen={false}>
+                    <div className="space-y-6">
+                        {asArray<string>(blueprint.key_demands_of_the_question).length > 0 && (
+                            <div>
+                                <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-ev-muted">Key demands</h4>
+                                <BulletList items={asArray<string>(blueprint.key_demands_of_the_question)} />
+                            </div>
+                        )}
+                        {(structure.introduction || structure.body || structure.conclusion) && (
+                            <div>
+                                <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-ev-muted">Ideal structure</h4>
+                                <div role="list">
+                                    {(["introduction", "body", "conclusion"] as const).map((part, i, arr) =>
+                                        structure[part] ? (
+                                            <div role="listitem" key={part} className="relative flex gap-3 pb-4 last:pb-0">
+                                                {i < arr.length - 1 && <span className="absolute left-[11px] top-6 h-full w-px bg-ev-border" />}
+                                                <span className="relative z-10 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-ev-accent/10 text-xs font-semibold text-ev-accent">
+                                                    {i + 1}
+                                                </span>
+                                                <div>
+                                                    <p className="text-sm font-semibold capitalize text-ev-text">{part}</p>
+                                                    <BlueprintLines text={formatBlueprintText(structure[part])} />
+                                                </div>
+                                            </div>
+                                        ) : null,
+                                    )}
+                                </div>
+                            </div>
+                        )}
+                        {asArray<string>(blueprint.non_negotiables).length > 0 && (
+                            <div>
+                                <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-ev-muted">Must-haves</h4>
+                                <BulletList items={asArray<string>(blueprint.non_negotiables)} marker="danger" />
+                            </div>
+                        )}
+                    </div>
+                </Section>
+            )}
 
             {/* Merged review */}
             {merged && (
                 <Section icon={ListChecks} title="Your answer vs the ideal" subtitle="Part by part: what you covered, what was weak or missing, and the fix" count={reviewItems.length}>
-                    <AnswerVsIdeal groups={review} />
+                    <AnswerVsIdeal groups={review} top={top} />
                 </Section>
             )}
 
@@ -531,6 +564,12 @@ export function EvaluationReport({ result }: { result: AnyRecord }) {
                 </Section>
             )}
 
+            {merged && fb.visual_feedback && (
+                <Section icon={ImageIcon} title="Maps and diagrams" subtitle="Would a visual earn marks here?">
+                    <VisualFeedback value={fb.visual_feedback} />
+                </Section>
+            )}
+
             {merged && presentation.length > 0 && (
                 <Section icon={PenLine} title="Presentation" subtitle="Tone, wording and layout" count={presentation.length} defaultOpen={false}>
                     <div className="divide-y divide-ev-border">
@@ -550,12 +589,6 @@ export function EvaluationReport({ result }: { result: AnyRecord }) {
                             </div>
                         ))}
                     </div>
-                </Section>
-            )}
-
-            {merged && fb.visual_feedback && (
-                <Section icon={ImageIcon} title="Maps and diagrams" subtitle="Would a visual earn marks here?">
-                    <VisualFeedback value={fb.visual_feedback} />
                 </Section>
             )}
 
@@ -626,47 +659,6 @@ export function EvaluationReport({ result }: { result: AnyRecord }) {
                 </Section>
             )}
 
-            {/* Examiner blueprint */}
-            {(asArray(blueprint.key_demands_of_the_question).length > 0 || structure.introduction || asArray(blueprint.non_negotiables).length > 0) && (
-                <Section icon={Target} title="What the examiner expected" subtitle="The blueprint a top answer follows" defaultOpen={false}>
-                    <div className="space-y-6">
-                        {asArray<string>(blueprint.key_demands_of_the_question).length > 0 && (
-                            <div>
-                                <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-ev-muted">Key demands</h4>
-                                <BulletList items={asArray<string>(blueprint.key_demands_of_the_question)} />
-                            </div>
-                        )}
-                        {(structure.introduction || structure.body || structure.conclusion) && (
-                            <div>
-                                <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-ev-muted">Ideal structure</h4>
-                                <div role="list">
-                                    {(["introduction", "body", "conclusion"] as const).map((part, i, arr) =>
-                                        structure[part] ? (
-                                            <div role="listitem" key={part} className="relative flex gap-3 pb-4 last:pb-0">
-                                                {i < arr.length - 1 && <span className="absolute left-[11px] top-6 h-full w-px bg-ev-border" />}
-                                                <span className="relative z-10 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-ev-accent/10 text-xs font-semibold text-ev-accent">
-                                                    {i + 1}
-                                                </span>
-                                                <div>
-                                                    <p className="text-sm font-semibold capitalize text-ev-text">{part}</p>
-                                                    <BlueprintLines text={formatBlueprintText(structure[part])} />
-                                                </div>
-                                            </div>
-                                        ) : null,
-                                    )}
-                                </div>
-                            </div>
-                        )}
-                        {asArray<string>(blueprint.non_negotiables).length > 0 && (
-                            <div>
-                                <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-ev-muted">Must-haves</h4>
-                                <BulletList items={asArray<string>(blueprint.non_negotiables)} marker="danger" />
-                            </div>
-                        )}
-                    </div>
-                </Section>
-            )}
-
             {/* Directive */}
             {directive && (directive.directive_identified || directive.alignment_assessment) && (
                 <Section icon={Compass} title="Directive alignment" subtitle="Did the answer do what the question asked?" defaultOpen={false}>
@@ -687,7 +679,7 @@ export function EvaluationReport({ result }: { result: AnyRecord }) {
                     {directive.how_to_improve && (
                         <div className="mt-4 rounded-lg bg-ev-subtle p-3">
                             <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-ev-muted">How to improve</p>
-                            <p className="whitespace-pre-line">{directive.how_to_improve}</p>
+                            <p className="whitespace-pre-line font-semibold text-ev-text">{directive.how_to_improve}</p>
                         </div>
                     )}
                 </Section>

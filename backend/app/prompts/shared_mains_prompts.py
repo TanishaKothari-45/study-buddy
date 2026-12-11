@@ -576,11 +576,15 @@ A. HOW IT IS LAID OUT
   (what kind is missing or incomplete, or "fine in this part").
 - Then one item for every line or dimension of the ideal structure in that group:
   covered (a tick, no comment needed), weak, or missing. Weak and missing items get a
-  comment, a fix and a severity.
+  severity. A missing item also gets one comment and one fix. A weak item gets NO
+  comment or fix of its own: they go on the student's lines listed under it.
 - Under a weak item, and in "Other points you wrote", list the student's lines that
   need attention: the exact words ("you_wrote"), a verdict (weak / off-topic /
   wrong fact), an evidence tag, a one-line comment and a fix. Every weak item lists
   at least the one line that shows the weakness. Skip lines that are fine.
+- Say each thing once. The comment says what is wrong; the fix says what to do.
+  Never restate the comment in the fix, and never repeat a point already made on
+  another line.
 
 B. WHAT MAKES A LINE OR ITEM WEAK
 A student point is weak when it:
@@ -630,7 +634,7 @@ F. HOW TO WRITE
 - Plain, everyday English, as if talking to the student. No academic or examiner
   jargon; if a simpler word exists, use it. Spell out short forms.
 - Quotes are short and exact, as written on the page.
-- Every weak or missing item and every listed line has one concrete fix.
+- Every missing item and every listed line has one concrete fix.
 - A number only with its source and year, the same everywhere in the evaluation.
 
 **IMPORTANT DISCIPLINE (FAULT-FINDER MODE)**:
@@ -810,8 +814,8 @@ You MUST return ONLY a valid JSON object in the following structure:
             "element": "Ideal-structure line or dimension (in 'Other points you wrote': a short name for the point)",
             "status": "covered | weak | missing",
             "severity": "critical | high | medium | low (weak or missing only)",
-            "comment": "One plain line (weak or missing only)",
-            "fix": "What to add or change, naming specific evidence where needed (weak or missing only)",
+            "comment": "Missing items only: one plain line on what is absent and why it costs marks",
+            "fix": "Missing items only: what to add, naming specific evidence",
             "your_lines": [
               {{
                 "you_wrote": "Exact short quote of a student line that needs attention",
