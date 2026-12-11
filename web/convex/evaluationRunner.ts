@@ -10,6 +10,7 @@ import {
   friendlyGeminiError,
   parseEvaluationResponse,
 } from "./evaluation/prompts";
+import { type Research, researchForGradingPrompt, runResearch, todayInIndia } from "./research";
 
 // gemini-2.5-pro is closed to new API users; Google recommends gemini-3.8-flash.
 // Override with GEMINI_MODEL_PRO on the Convex deployment.
@@ -72,16 +73,73 @@ export const run = internalAction({
         uploaded.push(await waitUntilActive(ai, file));
       }
 
-      // 2. Grade.
+      const fileParts = uploaded.map((f) => createPartFromUri(f.uri!, f.mimeType!));
+      const evaluatorModel = process.env.GEMINI_MODEL_PRO || DEFAULT_MODEL;
+
+      // 2. Current-affairs research. Needs the question, so read it off the
+      // page first when the student didn't type it. Any failure here falls
+      // back to Gemini's own Google search during grading.
+      if (!(await ctx.runMutation(internal.evaluations.setStage, { evaluationId, stage: "researching" }))) return;
+      let research: Research | undefined;
+      const anthropicKey = (process.env.ANTHROPIC_API_KEY ?? "").trim().replace(/^["']|["']$/g, "");
+      if (!anthropicKey) {
+        research = { status: "skipped", today: todayInIndia(), note: "ANTHROPIC_API_KEY isn't set, so Gemini searched Google itself." };
+      } else {
+        try {
+          let question = evaluation.providedQuestion?.trim() ?? "";
+          let marks: number | null = null;
+          if (!question) {
+            const extracted = await ai.models.generateContent({
+              model: evaluatorModel,
+              contents: [
+                {
+                  role: "user",
+                  parts: [
+                    ...fileParts,
+                    { text: "Copy the exam question printed or written at the top of this UPSC answer sheet, word for word, and its marks if shown. Do not evaluate the answer." },
+                  ],
+                },
+              ],
+              config: {
+                responseMimeType: "application/json",
+                responseJsonSchema: {
+                  type: "object",
+                  properties: { question: { type: "string" }, marks: { type: "integer" } },
+                  required: ["question"],
+                },
+              },
+            });
+            const q = JSON.parse(extracted.text ?? "{}") as { question?: string; marks?: number };
+            question = (q.question ?? "").trim();
+            marks = q.marks ?? null;
+          }
+          research = question
+            ? await runResearch({ question, marks, apiKey: anthropicKey })
+            : { status: "skipped", today: todayInIndia(), note: "Couldn't read the question from the page, so Gemini searched Google itself." };
+        } catch (err) {
+          console.error(`Research for ${evaluationId} failed`, err);
+          const message = err instanceof Error ? err.message : String(err);
+          research = {
+            status: "failed",
+            today: todayInIndia(),
+            error: message.length > 300 ? `${message.slice(0, 300)}…` : message,
+            note: "Research failed, so Gemini searched Google itself.",
+          };
+        }
+      }
+      // Use our research only when it actually produced a plan.
+      const useResearch = research.plan !== undefined && research.status !== "failed";
+
+      // 3. Grade.
       if (!(await ctx.runMutation(internal.evaluations.setStage, { evaluationId, stage: "grading" }))) return;
 
-      const userPrompt = buildEvaluationPrompt({
+      let userPrompt = buildEvaluationPrompt({
         providedQuestion: evaluation.providedQuestion,
         syllabusJson: UPSC_SYLLABUS_JSON,
       });
-      const fileParts = uploaded.map((f) => createPartFromUri(f.uri!, f.mimeType!));
-
-      const evaluatorModel = process.env.GEMINI_MODEL_PRO || DEFAULT_MODEL;
+      userPrompt += useResearch
+        ? `\n\n${researchForGradingPrompt(research)}`
+        : `\n\n**TODAY'S DATE**: ${todayInIndia()}. Treat developments relative to this date.`;
       let responseText = "";
       for (let attempt = 1; ; attempt++) {
         try {
@@ -92,7 +150,7 @@ export const run = internalAction({
               systemInstruction: EVALUATION_SYSTEM_PROMPT,
               // Gemini 3 models are tuned for the default temperature (1.0); low values can cause looping.
               ...(evaluatorModel.startsWith("gemini-2") ? { temperature: 0.1 } : {}),
-              tools: [{ googleSearch: {} }],
+              ...(useResearch ? {} : { tools: [{ googleSearch: {} }] }),
             },
           });
           responseText = response.text ?? "";
@@ -104,12 +162,13 @@ export const run = internalAction({
         }
       }
 
-      // 3. Parse and save in the shape the result card expects.
+      // 4. Parse and save in the shape the result card expects.
       if (!(await ctx.runMutation(internal.evaluations.setStage, { evaluationId, stage: "finalizing" }))) return;
       const parsed = parseEvaluationResponse(responseText);
       await ctx.runMutation(internal.evaluations.complete, {
         evaluationId,
         evaluatorModel,
+        research,
         result: {
           question: evaluation.providedQuestion || parsed.question,
           student_answer: "Answer extracted by Gemini",

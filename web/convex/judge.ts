@@ -4,6 +4,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { v } from "convex/values";
 import { internalAction } from "./_generated/server";
 import { internal } from "./_generated/api";
+import { researchForJudge } from "./research";
 import { JUDGE_OUTPUT_SCHEMA, JUDGE_SYSTEM_PROMPT, buildJudgeUserPrompt } from "./evaluation/judgePrompt";
 
 const DEFAULT_JUDGE_MODEL = "claude-opus-5-5";
@@ -72,6 +73,7 @@ export const run = internalAction({
           paper_and_subject_identification: result.paper_and_subject_identification,
           feedback: result.feedback,
         },
+        research: researchForJudge(evaluation.research),
       });
       if (skipped.length) {
         userText += `\n\nNote: these pages could not be attached (too large or missing): ${skipped.join(", ")}. Judge the rest and say what you could not check.`;

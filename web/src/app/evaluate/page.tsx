@@ -12,6 +12,7 @@ import { AnswerDropzone } from "@/components/evaluate/AnswerDropzone";
 import { EvaluationProgress, type EvaluationStage } from "@/components/evaluate/EvaluationProgress";
 import { EvaluationReport } from "@/components/evaluate/EvaluationReport";
 import { JudgeReview } from "@/components/evaluate/JudgeReview";
+import { ResearchPanel } from "@/components/evaluate/ResearchPanel";
 import { cn } from "@/lib/utils";
 
 function errorMessage(err: unknown): string {
@@ -271,6 +272,7 @@ function EvaluatePageInner() {
                                     onRerun={() => rerunJudge({ evaluationId: evaluation._id })}
                                 />
                                 <EvaluationReport result={evaluation.result} />
+                                <ResearchPanel research={evaluation.research} />
                             </motion.div>
                         ) : evaluation && (evaluation.status === "failed" || evaluation.status === "cancelled") ? (
                             <motion.div

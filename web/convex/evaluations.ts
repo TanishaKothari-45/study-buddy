@@ -116,6 +116,7 @@ export const get = query({
       judgeModel: evaluation.judgeModel ?? null,
       judge: evaluation.judge ?? null,
       judgeError: evaluation.judgeError ?? null,
+      research: evaluation.research ?? null,
       files,
     };
   },
@@ -180,8 +181,13 @@ export const setStage = internalMutation({
 });
 
 export const complete = internalMutation({
-  args: { evaluationId: v.id("evaluations"), result: v.any(), evaluatorModel: v.string() },
-  handler: async (ctx, { evaluationId, result, evaluatorModel }) => {
+  args: {
+    evaluationId: v.id("evaluations"),
+    result: v.any(),
+    evaluatorModel: v.string(),
+    research: v.optional(v.any()),
+  },
+  handler: async (ctx, { evaluationId, result, evaluatorModel, research }) => {
     const evaluation = await ctx.db.get(evaluationId);
     if (evaluation === null || evaluation.status !== "processing") return;
     await ctx.db.patch(evaluationId, {
@@ -189,6 +195,7 @@ export const complete = internalMutation({
       stage: "finalizing",
       result,
       evaluatorModel,
+      research,
       judgeStatus: "pending",
       completedAt: Date.now(),
     });

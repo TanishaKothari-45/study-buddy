@@ -13,6 +13,7 @@ export const evaluationStatus = v.union(
 export const evaluationStage = v.union(
   v.literal("uploading"),
   v.literal("reading"),
+  v.literal("researching"),
   v.literal("grading"),
   v.literal("finalizing"),
 );
@@ -52,6 +53,8 @@ export default defineSchema({
     judge: v.optional(v.any()),
     judgeError: v.optional(v.string()),
     judgeUsage: v.optional(v.object({ inputTokens: v.number(), outputTokens: v.number() })),
+    // Current-affairs research done before grading (see convex/research.ts).
+    research: v.optional(v.any()),
     createdAt: v.number(),
     startedAt: v.optional(v.number()),
     completedAt: v.optional(v.number()),

@@ -2,14 +2,15 @@
 
 import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
-import { Check, FileSearch, PenLine, ScanText, Upload } from "lucide-react";
+import { Check, FileSearch, Newspaper, PenLine, ScanText, Upload } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-export type EvaluationStage = "uploading" | "reading" | "grading" | "finalizing";
+export type EvaluationStage = "uploading" | "reading" | "researching" | "grading" | "finalizing";
 
 const STEPS: { id: EvaluationStage; label: string; hint: string; icon: typeof Upload }[] = [
     { id: "uploading", label: "Uploading pages", hint: "Sending your answer sheet", icon: Upload },
     { id: "reading", label: "Reading handwriting", hint: "Turning your pages into text", icon: ScanText },
+    { id: "researching", label: "Checking current affairs", hint: "Searching PIB, PRS and other trusted sources for recent developments", icon: Newspaper },
     { id: "grading", label: "Grading like an examiner", hint: "Checking demands, structure and evidence. This usually takes 1–2 minutes.", icon: FileSearch },
     { id: "finalizing", label: "Writing feedback", hint: "Putting your report together", icon: PenLine },
 ];

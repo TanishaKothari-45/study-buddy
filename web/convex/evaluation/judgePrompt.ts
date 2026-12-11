@@ -34,7 +34,17 @@ export function buildJudgeUserPrompt(opts: {
   marks: number | null;
   wordCount: number | null;
   evaluation: unknown;
+  research?: string | null;
 }): string {
+  const research = opts.research
+    ? `
+
+Current-affairs findings the examiner was given (gathered by a separate search of official and standard sources; the examiner was told to judge current affairs only against these):
+<research_findings>
+${opts.research}
+</research_findings>
+Check that the examiner's current_affairs_feedback uses these correctly, and flag any finding that looks wrong, outdated or irrelevant to the question.`
+    : "";
   return `The answer pages are attached above, in order.
 
 Question: ${opts.question || "(not given; the examiner read it from the pages)"}
@@ -43,7 +53,7 @@ Marks: ${opts.marks ?? "unknown"} · Word limit: ${opts.wordCount ?? "unknown"}
 The examiner's feedback (JSON):
 <examiner_feedback>
 ${JSON.stringify(opts.evaluation, null, 2)}
-</examiner_feedback>
+</examiner_feedback>${research}
 
 Review the examiner's feedback as instructed.`;
 }
