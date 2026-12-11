@@ -86,35 +86,43 @@ export const run = internalAction({
         research = { status: "skipped", today: todayInIndia(), note: "ANTHROPIC_API_KEY isn't set, so Gemini searched Google itself." };
       } else {
         try {
-          let question = evaluation.providedQuestion?.trim() ?? "";
-          let marks: number | null = null;
-          if (!question) {
-            const extracted = await ai.models.generateContent({
-              model: evaluatorModel,
-              contents: [
-                {
-                  role: "user",
-                  parts: [
-                    ...fileParts,
-                    { text: "Copy the exam question printed or written at the top of this UPSC answer sheet, word for word, and its marks if shown. Do not evaluate the answer." },
-                  ],
-                },
-              ],
-              config: {
-                responseMimeType: "application/json",
-                responseJsonSchema: {
-                  type: "object",
-                  properties: { question: { type: "string" }, marks: { type: "integer" } },
-                  required: ["question"],
-                },
+          // Read the question (if not typed) and the student's main points, so
+          // research is grounded in what the student actually wrote.
+          const extracted = await ai.models.generateContent({
+            model: evaluatorModel,
+            contents: [
+              {
+                role: "user",
+                parts: [
+                  ...fileParts,
+                  {
+                    text: `This is a handwritten UPSC Mains answer. Do not evaluate it. Return:
+- "question": the exam question printed or written at the top, word for word${evaluation.providedQuestion ? " (empty if not visible)" : ""}
+- "marks": its marks if shown
+- "answer_points": the student's main points in order, one item each, at most 15 items of up to 25 words. Keep every named fact, scheme, law, committee, judgment, number and year exactly as the student wrote it, even if it looks wrong.`,
+                  },
+                ],
               },
-            });
-            const q = JSON.parse(extracted.text ?? "{}") as { question?: string; marks?: number };
-            question = (q.question ?? "").trim();
-            marks = q.marks ?? null;
-          }
+            ],
+            config: {
+              responseMimeType: "application/json",
+              responseJsonSchema: {
+                type: "object",
+                properties: {
+                  question: { type: "string" },
+                  marks: { type: "integer" },
+                  answer_points: { type: "array", items: { type: "string" } },
+                },
+                required: ["question", "answer_points"],
+              },
+            },
+          });
+          const read = JSON.parse(extracted.text ?? "{}") as { question?: string; marks?: number; answer_points?: string[] };
+          const question = evaluation.providedQuestion?.trim() || (read.question ?? "").trim();
+          const marks = read.marks ?? null;
+          const answerPoints = Array.isArray(read.answer_points) ? read.answer_points.slice(0, 15) : [];
           research = question
-            ? await runResearch({ question, marks, apiKey: anthropicKey })
+            ? await runResearch({ question, marks, answerPoints, apiKey: anthropicKey })
             : { status: "skipped", today: todayInIndia(), note: "Couldn't read the question from the page, so Gemini searched Google itself." };
         } catch (err) {
           console.error(`Research for ${evaluationId} failed`, err);
