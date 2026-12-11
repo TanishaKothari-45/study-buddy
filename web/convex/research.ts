@@ -490,6 +490,7 @@ How to use this research:
 - In current_affairs_feedback: list every fact-check under you_used; every MUST-USE and USEFUL finding the answer lacks under add; OPTIONAL ones under more. A finding may also appear as a fix in the answer review.
 - For each add item, how_to_link shows how the development supports the point it goes with.
 - Only MUST-USE findings can make an item critical in the answer review.
+- A finding about a lasting body, standard or framework (for example a convention, regulator or law) can also be a mark booster in the verdict.
 - Keep each finding's status exactly as given; never call a proposal adopted, and never add claims the finding does not make.
 - If you leave a MUST-USE finding unused, say where it should go.`;
 }

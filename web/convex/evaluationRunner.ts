@@ -189,8 +189,13 @@ export const run = internalAction({
       // 4. Parse, check every section is there, and re-ask once if not.
       if (!(await ctx.runMutation(internal.evaluations.setStage, { evaluationId, stage: "finalizing" }))) return;
       // The student's choice of marks wins over what Gemini read.
-      const withMarks = (p: ReturnType<typeof parseEvaluationResponse>) =>
-        evaluation.marks ? { ...p, marks: evaluation.marks, word_count: evaluation.marks === 10 ? 150 : 250 } : p;
+      // The score band is always out of the question's marks.
+      const withMarks = (p: ReturnType<typeof parseEvaluationResponse>) => {
+        const out = evaluation.marks ? { ...p, marks: evaluation.marks, word_count: evaluation.marks === 10 ? 150 : 250 } : p;
+        const v = out.feedback.verdict as { score?: { out_of?: number } } | null;
+        if (v?.score && out.marks) v.score.out_of = out.marks;
+        return out;
+      };
       let parsed = withMarks(parseEvaluationResponse(responseText));
       let problems = checkEvaluation(parsed.feedback);
       if (problems.length > 0) {

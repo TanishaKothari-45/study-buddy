@@ -317,6 +317,41 @@ function AnswerVsIdeal({ groups, top }: { groups: AnyRecord[]; top: Set<AnyRecor
     );
 }
 
+const DREW_STYLE: Record<string, string> = {
+    good: "bg-ev-success/10 text-ev-success",
+    "partly useful": "bg-ev-warning/10 text-ev-warning",
+    "not relevant": "bg-ev-danger/10 text-ev-danger",
+};
+
+function YouDrew({ d }: { d: AnyRecord }) {
+    const verdict = asText(d.verdict);
+    return (
+        <div className="space-y-1.5 rounded-lg border border-ev-border p-3">
+            <p className="flex flex-wrap items-center gap-2">
+                <span className="font-semibold text-ev-text">You drew</span>
+                {verdict && verdict !== "none" && (
+                    <span className={cn("rounded-full px-2 py-0.5 text-[11px] font-semibold capitalize", DREW_STYLE[verdict] ?? "bg-ev-subtle text-ev-muted")}>
+                        {verdict}
+                    </span>
+                )}
+            </p>
+            {asText(d.what) && <p>{d.what}</p>}
+            {asText(d.worked) && (
+                <p>
+                    <span className="font-semibold text-ev-success">✓ Worked: </span>
+                    {d.worked}
+                </p>
+            )}
+            {asText(d.improve) && (
+                <p>
+                    <span className="font-semibold text-ev-accent">↑ Draw it better: </span>
+                    {d.improve}
+                </p>
+            )}
+        </div>
+    );
+}
+
 function VisualFeedback({ value }: { value: unknown }) {
     if (typeof value === "string") return <p className="whitespace-pre-line text-ev-text/90">{value}</p>;
     const v = (value ?? {}) as AnyRecord;
@@ -333,6 +368,7 @@ function VisualFeedback({ value }: { value: unknown }) {
                     <span className="font-semibold text-ev-text">You drew:</span> {v.you_drew}
                 </p>
             )}
+            {v.you_drew && typeof v.you_drew === "object" && <YouDrew d={v.you_drew as AnyRecord} />}
             {adds.map((a, i) => (
                 <div key={i} className="rounded-lg bg-ev-subtle p-3">
                     <p>
@@ -524,6 +560,99 @@ function CurrentAffairs({ ca }: { ca: AnyRecord }) {
     );
 }
 
+/** Label for each block of the verdict card. */
+function VerdictLabel({ icon: Icon, tone, children }: { icon: typeof ThumbsUp; tone: string; children: ReactNode }) {
+    return (
+        <p className={cn("mb-2 flex items-center gap-2 text-sm font-bold", tone)}>
+            <Icon className="h-4 w-4" /> {children}
+        </p>
+    );
+}
+
+/** Examiner's verdict: top line, score band, diagnosis, what worked, work on, mark boosters, strategy tip. */
+function VerdictCard({ verdict, strengths, tip }: { verdict: AnyRecord; strengths: string[]; tip: string }) {
+    const score: AnyRecord = verdict.score ?? {};
+    const hasScore = typeof score.from === "number" && typeof score.to === "number";
+    const workOn = asArray<string>(verdict.work_on);
+    const boosters = asArray<AnyRecord>(verdict.mark_boosters);
+    return (
+        <div className="rounded-2xl border border-ev-border bg-ev-surface p-4 shadow-sm sm:p-6">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+                <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-ev-muted">
+                    <MessageSquareQuote className="h-4 w-4 text-ev-accent" /> Examiner&apos;s verdict
+                </p>
+                {hasScore && (
+                    <div className="rounded-xl bg-ev-accent/10 px-3 py-1.5 text-right">
+                        <p className="text-lg font-bold leading-tight text-ev-accent">
+                            {score.from === score.to ? score.from : `${score.from}–${score.to}`}
+                            <span className="text-sm font-semibold text-ev-muted"> / {score.out_of}</span>
+                        </p>
+                        <p className="text-[11px] font-medium uppercase tracking-wide text-ev-muted">Likely score</p>
+                    </div>
+                )}
+            </div>
+            <p className="mt-3 text-base font-bold leading-snug text-ev-text sm:text-lg">{verdict.top_line}</p>
+            {asText(score.why) && <p className="mt-1 text-sm text-ev-muted">{score.why}</p>}
+            {asText(verdict.diagnosis) && <p className="mt-3 text-[15px] leading-relaxed text-ev-text/90">{verdict.diagnosis}</p>}
+
+            <div className="mt-5 space-y-5 border-t border-ev-border pt-5">
+                {strengths.length > 0 && (
+                    <div>
+                        <VerdictLabel icon={ThumbsUp} tone="text-ev-success">What worked</VerdictLabel>
+                        <BulletList items={strengths} marker="success" />
+                    </div>
+                )}
+                {workOn.length > 0 && (
+                    <div>
+                        <VerdictLabel icon={Target} tone="text-ev-danger">Work on</VerdictLabel>
+                        <ol className="space-y-2.5">
+                            {workOn.map((w, i) => (
+                                <li key={i} className="flex gap-3 text-sm leading-relaxed text-ev-text">
+                                    <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-ev-danger/10 text-[11px] font-bold text-ev-danger">
+                                        {i + 1}
+                                    </span>
+                                    <span>{w}</span>
+                                </li>
+                            ))}
+                        </ol>
+                    </div>
+                )}
+                {boosters.length > 0 && (
+                    <div>
+                        <VerdictLabel icon={Sparkles} tone="text-ev-accent">Mark boosters</VerdictLabel>
+                        <ul className="space-y-3">
+                            {boosters.map((b, i) => (
+                                <li key={i} className="rounded-lg bg-ev-subtle p-3 text-sm leading-relaxed">
+                                    <p className="font-semibold text-ev-text">{asText(b.add)}</p>
+                                    {asText(b.where) && (
+                                        <p className="mt-1 text-ev-text/90">
+                                            <span className="font-semibold text-ev-muted">Where: </span>
+                                            {b.where}
+                                        </p>
+                                    )}
+                                    {asText(b.why_it_helps) && (
+                                        <p className="mt-0.5 text-ev-text/90">
+                                            <span className="font-semibold text-ev-muted">Why it helps: </span>
+                                            {b.why_it_helps}
+                                        </p>
+                                    )}
+                                </li>
+                            ))}
+                        </ul>
+                        <p className="mt-2 text-xs text-ev-muted">Recent developments are in the Current affairs section below.</p>
+                    </div>
+                )}
+                {tip && (
+                    <div className="rounded-lg border border-ev-accent/25 bg-ev-accent/10 p-3">
+                        <VerdictLabel icon={Lightbulb} tone="text-ev-accent">Habit for your next answer</VerdictLabel>
+                        <p className="text-sm leading-relaxed text-ev-text">{tip}</p>
+                    </div>
+                )}
+            </div>
+        </div>
+    );
+}
+
 function topFixes(groups: AnyRecord[], n = 3): Set<AnyRecord> {
     return new Set(
         groups
@@ -546,6 +675,7 @@ export function EvaluationReport({ result }: { result: AnyRecord }) {
     const ca: AnyRecord | null = fb.current_affairs_feedback ?? null;
 
     const strengths = asArray<string>(fb.strengths);
+    const verdict: AnyRecord | null = fb.verdict && typeof fb.verdict === "object" && asText(fb.verdict.top_line) ? fb.verdict : null;
     const gaps = asArray<AnyRecord>(fb.critical_gaps_and_remedies);
     const margin = asArray<AnyRecord>(fb.margin_comments);
     const highCount = margin.filter((m) => m.severity === "high").length;
@@ -603,6 +733,13 @@ export function EvaluationReport({ result }: { result: AnyRecord }) {
                 </div>
             </motion.div>
 
+            {/* Verdict: one card for new evaluations, the older cards otherwise */}
+            {verdict ? (
+                <motion.div variants={item}>
+                    <VerdictCard verdict={verdict} strengths={strengths} tip={asText(fb.strategy_tip)} />
+                </motion.div>
+            ) : (
+                <>
             {/* Verdict + tip */}
             {(asText(fb.overall_assessment) || asText(fb.strategy_tip)) && (
                 <motion.div variants={item} className="grid gap-4 md:grid-cols-5">
@@ -662,6 +799,9 @@ export function EvaluationReport({ result }: { result: AnyRecord }) {
                 </div>
                 )}
             </motion.div>
+
+                </>
+            )}
 
             {/* Examiner blueprint */}
             {(asArray(blueprint.key_demands_of_the_question).length > 0 || structure.introduction || asArray(blueprint.non_negotiables).length > 0) && (

@@ -109,7 +109,8 @@ export interface Feedback {
     evidence_feedback: string;
     visual_feedback?: string;
     strategy_tip?: string;
-    overall_assessment: string;
+    overall_assessment?: string;
+    verdict?: { top_line: string; score?: { from: number; to: number; out_of: number; why: string }; diagnosis?: string; work_on?: string[]; mark_boosters?: { add: string; where: string; why_it_helps: string }[] };
     current_affairs_feedback?: CurrentAffairsFeedback;
     margin_comments?: MarginComment[];
     // Legacy fields for backward compatibility

@@ -78,7 +78,33 @@ export const EVALUATION_RESPONSE_SCHEMA = {
           },
           required: ["key_demands_of_the_question", "ideal_logical_structure", "non_negotiables"],
         },
-        overall_assessment: str,
+        verdict: {
+          type: "object",
+          properties: {
+            top_line: str,
+            score: {
+              type: "object",
+              properties: {
+                from: { type: "integer" },
+                to: { type: "integer" },
+                out_of: { type: "integer" },
+                why: str,
+              },
+              required: ["from", "to", "out_of", "why"],
+            },
+            diagnosis: str,
+            work_on: strArray,
+            mark_boosters: {
+              type: "array",
+              items: {
+                type: "object",
+                properties: { add: str, where: str, why_it_helps: str },
+                required: ["add", "where", "why_it_helps"],
+              },
+            },
+          },
+          required: ["top_line", "score", "diagnosis", "work_on", "mark_boosters"],
+        },
         strategy_tip: str,
         strengths: strArray,
         answer_vs_ideal: { type: "array", items: reviewGroup, minItems: 1 },
@@ -107,7 +133,16 @@ export const EVALUATION_RESPONSE_SCHEMA = {
           type: "object",
           properties: {
             needed: { type: "string", enum: ["yes", "would help", "no"] },
-            you_drew: str,
+            you_drew: {
+              type: "object",
+              properties: {
+                what: str,
+                verdict: { type: "string", enum: ["good", "partly useful", "not relevant", "none"] },
+                worked: str,
+                improve: str,
+              },
+              required: ["what", "verdict", "worked", "improve"],
+            },
             could_add: {
               type: "array",
               items: {
@@ -179,7 +214,7 @@ export const EVALUATION_RESPONSE_SCHEMA = {
       },
       required: [
         "examiner_expectation_blueprint",
-        "overall_assessment",
+        "verdict",
         "strategy_tip",
         "strengths",
         "answer_vs_ideal",
@@ -209,7 +244,19 @@ export function checkEvaluation(feedback: unknown): string[] {
   for (const key of ["examiner_expectation_blueprint", "directive_alignment", "current_affairs_feedback"]) {
     if (!isRec(feedback[key])) problems.push(`"${key}" is missing.`);
   }
-  if (!text(feedback.overall_assessment)) problems.push(`"overall_assessment" is empty.`);
+  const verdict = feedback.verdict;
+  if (!isRec(verdict) || !text(verdict.top_line)) {
+    problems.push(`"verdict.top_line" is empty.`);
+  } else {
+    if (!text(verdict.diagnosis)) problems.push(`"verdict.diagnosis" is empty.`);
+    if (!Array.isArray(verdict.work_on) || verdict.work_on.length === 0) problems.push(`"verdict.work_on" needs 2-3 fixes.`);
+    const sc = verdict.score;
+    if (!isRec(sc) || typeof sc.from !== "number" || typeof sc.to !== "number" || !text(sc.why)) {
+      problems.push(`"verdict.score" needs whole-number "from" and "to", "out_of" and a "why" line (Rule 10).`);
+    } else if (sc.from > sc.to) {
+      problems.push(`"verdict.score.from" must not be higher than "to".`);
+    }
+  }
   if (!isRec(feedback.visual_feedback) || !text(feedback.visual_feedback.needed)) {
     problems.push(`"visual_feedback" must be an object with "needed", "you_drew" and "could_add".`);
   }

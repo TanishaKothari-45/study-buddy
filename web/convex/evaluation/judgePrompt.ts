@@ -24,7 +24,8 @@ Assess these dimensions, each scored 1 (poor) to 5 (excellent):
 
 Then:
 - List each concrete problem in the feedback as an issue. Name the section of the feedback it is in, quote or paraphrase the examiner's claim, say what is wrong, and give the corrected version.
-- List what the examiner missed.
+- List what the examiner missed. Include important lasting references (conventions, laws, committees, judgments, reports) that appear in neither the review nor the verdict's mark boosters, but only where they are genuinely relevant to the question.
+- Check the verdict's score band against realistic UPSC marking (a decent answer usually gets 40-50% of the marks). Flag a band that is clearly too harsh or too generous for what the answer contains.
 - Suggest specific changes to the examiner's instructions (its prompt) that would prevent the problems you found. Write each as an instruction that could be pasted into a prompt. Only suggest changes your findings support.
 - Give an overall trust score from 1 to 10 for how far a student can rely on this feedback, and a verdict: "reliable" (8-10), "mostly_reliable" (5-7) or "unreliable" (1-4).
 
@@ -105,7 +106,7 @@ export const JUDGE_OUTPUT_SCHEMA = {
         type: "object",
         properties: {
           severity: { type: "string", enum: ["high", "medium", "low"] },
-          section: { type: "string", description: "Which part of the feedback, e.g. answer_vs_ideal, fact_errors, strengths, overall_assessment" },
+          section: { type: "string", description: "Which part of the feedback, e.g. answer_vs_ideal, fact_errors, strengths, verdict" },
           examiner_said: { type: "string" },
           problem: { type: "string" },
           correction: { type: "string" },
