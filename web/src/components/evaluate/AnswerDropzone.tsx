@@ -5,6 +5,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { ArrowDown, ArrowUp, Camera, FileText, Loader2, UploadCloud, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { prepareImageForUpload } from "@/lib/imageCompression";
+import { pdfToImages } from "@/lib/pdfToImages";
 
 export const ACCEPTED_TYPES = ["application/pdf", "image/png", "image/jpeg", "image/webp"];
 export const MAX_FILE_BYTES = 10 * 1024 * 1024;
@@ -62,16 +63,30 @@ export function AnswerDropzone({
                     onReject(`${original.name} isn't a photo or PDF.`);
                     continue;
                 }
-                const f = isImage ? await prepareImageForUpload(original) : original;
-                if (!ACCEPTED_TYPES.includes(f.type)) {
-                    onReject(`${original.name} isn't a PDF, PNG, JPG or WebP file.`);
-                    continue;
+                // A PDF becomes one photo per page, so the report can show the student's
+                // own lines. If that fails, the PDF is uploaded as it is (typed quotes only).
+                let prepared: File[] = [original];
+                if (isImage) {
+                    prepared = [await prepareImageForUpload(original)];
+                } else {
+                    try {
+                        const pages = await pdfToImages(original, maxFiles);
+                        if (pages.length > 0) prepared = pages;
+                    } catch (err) {
+                        console.warn(`Couldn't turn ${original.name} into page images; uploading the PDF`, err);
+                    }
                 }
-                if (f.size > maxFileBytes) {
-                    onReject(`${original.name} is larger than ${Math.round(maxFileBytes / 1024 / 1024)} MB.`);
-                    continue;
+                for (const f of prepared) {
+                    if (!ACCEPTED_TYPES.includes(f.type)) {
+                        onReject(`${original.name} isn't a PDF, PNG, JPG or WebP file.`);
+                        continue;
+                    }
+                    if (f.size > maxFileBytes) {
+                        onReject(`${original.name} is larger than ${Math.round(maxFileBytes / 1024 / 1024)} MB.`);
+                        continue;
+                    }
+                    accepted.push(f);
                 }
-                accepted.push(f);
             } catch (err) {
                 onReject(err instanceof Error ? err.message : `Couldn't add ${original.name}.`);
             } finally {
