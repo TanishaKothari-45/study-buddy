@@ -2,15 +2,17 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { User, LogOut, Key } from "lucide-react";
+import { User, LogOut, Key, PenLine } from "lucide-react";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
 import { ApiKeyModal } from "@/components/layout/ApiKeyModal";
+import { UsernameModal } from "@/components/layout/UsernameModal";
 import { useAuth } from "@/context/AuthContext";
 import { Select, SelectContent, SelectItem, SelectTrigger } from "@/components/ui/select";
 
 export function Header() {
     const [isApiKeyModalOpen, setIsApiKeyModalOpen] = useState(false);
+    const [isUsernameModalOpen, setIsUsernameModalOpen] = useState(false);
     const [selectValue, setSelectValue] = useState<string>("");
     const { user, logout, isLoading } = useAuth();
     const router = useRouter();
@@ -19,6 +21,9 @@ export function Header() {
         if (value === "api-key") {
             setIsApiKeyModalOpen(true);
             // Reset select value so it can be selected again
+            setTimeout(() => setSelectValue(""), 100);
+        } else if (value === "username") {
+            setIsUsernameModalOpen(true);
             setTimeout(() => setSelectValue(""), 100);
         } else if (value === "logout") {
             logout();
@@ -39,25 +44,31 @@ export function Header() {
                         <>
                             {user ? (
                                 <Select value={selectValue} onValueChange={handleProfileAction}>
-                                    <SelectTrigger className="w-auto max-w-[180px] sm:w-[200px] sm:max-w-none">
-                                        <div className="flex items-center gap-2">
-                                            <div className="h-6 w-6 rounded-full bg-primary/10 flex items-center justify-center">
+                                    <SelectTrigger className="w-auto min-w-0 max-w-[160px] sm:max-w-[220px]">
+                                        <div className="flex min-w-0 items-center gap-2">
+                                            <div className="h-6 w-6 shrink-0 rounded-full bg-primary/10 flex items-center justify-center">
                                                 <User className="h-4 w-4 text-primary" />
                                             </div>
-                                            <span className="text-sm font-medium truncate">
-                                                {user.full_name || user.email}
+                                            <span className="min-w-0 truncate text-sm font-medium" title={user.full_name || user.email}>
+                                                {user.full_name || user.email.split("@")[0]}
                                             </span>
                                         </div>
                                     </SelectTrigger>
                                     <SelectContent className="bg-card z-50">
                                         <SelectItem value="info" disabled>
-                                            <div className="flex flex-col space-y-1 py-1">
-                                                <p className="text-sm font-medium leading-none">
+                                            <div className="flex min-w-0 max-w-[240px] flex-col space-y-1 py-1">
+                                                <p className="truncate text-sm font-medium leading-none">
                                                     {user.full_name || "Account"}
                                                 </p>
-                                                <p className="text-xs leading-none text-muted-foreground">
+                                                <p className="truncate text-xs leading-none text-muted-foreground">
                                                     {user.email}
                                                 </p>
+                                            </div>
+                                        </SelectItem>
+                                        <SelectItem value="username">
+                                            <div className="flex items-center">
+                                                <PenLine className="mr-2 h-4 w-4" />
+                                                <span>{user.full_name ? "Change username" : "Set username"}</span>
                                             </div>
                                         </SelectItem>
                                         <SelectItem value="api-key">
@@ -90,6 +101,7 @@ export function Header() {
                 </div>
             </header>
             
+            <UsernameModal isOpen={isUsernameModalOpen} onClose={() => setIsUsernameModalOpen(false)} />
             <ApiKeyModal
                 isOpen={isApiKeyModalOpen}
                 onClose={() => setIsApiKeyModalOpen(false)}

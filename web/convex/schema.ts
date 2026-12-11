@@ -28,6 +28,8 @@ export default defineSchema({
   // users.createUserPassword returns; the email lives in the username component.
   users: defineTable({
     createdAt: v.number(),
+    /** Short name shown in the profile chip instead of the email. */
+    username: v.optional(v.string()),
   }),
 
   /** A sheet with several answers. Gemini finds each question, then every

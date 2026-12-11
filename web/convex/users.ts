@@ -1,5 +1,5 @@
 import { ConvexError, v } from "convex/values";
-import { internalMutation, query } from "./_generated/server";
+import { internalMutation, mutation, query } from "./_generated/server";
 import { components } from "./_generated/api";
 import { getAuthUserId } from "@convex-dev/auth/server";
 
@@ -36,6 +36,21 @@ export const me = query({
     const email = await ctx.runQuery(components.authUsername.public.getUsername, {
       userId,
     });
-    return { id: userId, email: email ?? "" };
+    return { id: userId, email: email ?? "", username: user.username ?? null };
+  },
+});
+
+/** Set the signed-in user's display username (2-24 characters). */
+export const setUsername = mutation({
+  args: { username: v.string() },
+  handler: async (ctx, { username }) => {
+    const userId = await getAuthUserId(ctx);
+    if (userId === null) throw new ConvexError("Please log in again.");
+    const name = username.trim().replace(/\s+/g, " ");
+    if (name.length < 2 || name.length > 24) {
+      throw new ConvexError("Username must be 2 to 24 characters.");
+    }
+    await ctx.db.patch(userId, { username: name });
+    return name;
   },
 });

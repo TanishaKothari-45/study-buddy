@@ -10,7 +10,7 @@ import { ToastProvider, useToast } from "@/components/ui/toast";
 import { setGlobalToastHandler as setAuthToastHandler } from "@/lib/authHandler";
 import { setGlobalToastHandler as setApiToastHandler } from "@/lib/apiClient";
 import { storeReturnUrl } from "@/lib/authHandler";
-import { homeRoute, isRouteDisabled } from "@/lib/features";
+import { ENABLED_FEATURES, homeRoute, isRouteDisabled } from "@/lib/features";
 import { ConvexClientProvider } from "@/components/providers/ConvexClientProvider";
 
 // Public routes that don't require authentication
@@ -84,7 +84,8 @@ function ProtectedContent({ children }: { children: React.ReactNode }) {
     // Render protected content with layout
     return (
         <div className="flex h-screen overflow-hidden bg-background">
-            <Sidebar />
+            {/* With one feature launched there is nothing to navigate to. */}
+            {ENABLED_FEATURES.size > 1 && <Sidebar />}
             <div className="flex-1 flex flex-col overflow-hidden">
                 <Header />
                 <main className="flex-1 overflow-y-auto">

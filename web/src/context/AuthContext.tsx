@@ -2,7 +2,7 @@
 
 import React, { createContext, useCallback, useContext, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
-import { useConvexAuth, useQuery } from "convex/react";
+import { useConvexAuth, useMutation, useQuery } from "convex/react";
 import { useAuthActions, useAuthToken } from "@convex-dev/auth/react";
 import {
     useSignInWithUsernamePassword,
@@ -33,7 +33,8 @@ interface AuthContextType {
     session: null;
     login: (email: string, password: string) => Promise<{ error: string | null }>;
     loginWithGoogle: () => Promise<void>;
-    signup: (email: string, password: string, fullName?: string) => Promise<{ error: string | null }>;
+    signup: (email: string, password: string, username?: string) => Promise<{ error: string | null }>;
+    setUsername: (username: string) => Promise<{ error: string | null }>;
     logout: () => Promise<void>;
     isLoading: boolean;
     refreshUser: (skipVerification?: boolean) => Promise<void>;
@@ -92,7 +93,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const { signUp } = useSignUpWithUsernamePassword(api.auth);
 
     const user: UserProfile | null =
-        isAuthenticated && me ? { id: me.id, email: me.email, has_gemini_api_key: true } : null;
+        isAuthenticated && me ? { id: me.id, email: me.email, full_name: me.username ?? undefined, has_gemini_api_key: true } : null;
     const isLoading = authLoading || (isAuthenticated && me === undefined);
 
     // After a fresh sign-in, go back to where the user was headed.
@@ -118,9 +119,34 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         [signIn],
     );
 
+    const saveUsername = useMutation(api.users.setUsername);
+    const setUsername = useCallback(
+        async (username: string) => {
+            try {
+                await saveUsername({ username });
+                return { error: null };
+            } catch (e) {
+                const data = (e as { data?: unknown }).data;
+                return { error: typeof data === "string" ? data : "Couldn't save the username. Try again." };
+            }
+        },
+        [saveUsername],
+    );
+
+    // The username typed at sign-up is saved once the new account is signed in.
+    const pendingUsername = useRef<string | null>(null);
+    useEffect(() => {
+        const name = pendingUsername.current;
+        if (!name || !me || me.username) return;
+        pendingUsername.current = null;
+        void saveUsername({ username: name }).catch(() => {});
+    }, [me, saveUsername]);
+
     const signup = useCallback(
-        async (email: string, password: string) => {
+        async (email: string, password: string, username?: string) => {
+            pendingUsername.current = username?.trim() || null;
             const result = await signUp({ username: normalizeEmail(email), password });
+            if (result.status !== "complete") pendingUsername.current = null;
             return { error: result.status === "complete" ? null : describeAuthError(result.userError) };
         },
         [signUp],
@@ -149,6 +175,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 login,
                 loginWithGoogle,
                 signup,
+                setUsername,
                 logout,
                 isLoading,
                 refreshUser,

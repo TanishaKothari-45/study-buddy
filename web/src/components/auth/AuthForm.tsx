@@ -29,6 +29,7 @@ const COPY: Record<Mode, { title: string; subtitle: string; cta: string; pending
 export function AuthForm({ mode }: { mode: Mode }) {
     const { login, signup } = useAuth();
     const [email, setEmail] = useState("");
+    const [username, setUsername] = useState("");
     const [password, setPassword] = useState("");
     const [error, setError] = useState<string | null>(null);
     const [pending, setPending] = useState(false);
@@ -39,7 +40,7 @@ export function AuthForm({ mode }: { mode: Mode }) {
         setError(null);
         setPending(true);
         try {
-            const result = mode === "login" ? await login(email, password) : await signup(email, password);
+            const result = mode === "login" ? await login(email, password) : await signup(email, password, username);
             if (result.error) setError(result.error);
             // On success the auth provider redirects.
         } finally {
@@ -68,6 +69,22 @@ export function AuthForm({ mode }: { mode: Mode }) {
                 </div>
 
                 <form onSubmit={handleSubmit} className="space-y-4">
+                    {mode === "signup" && (
+                        <div className="space-y-1.5">
+                            <Label htmlFor="username">Username</Label>
+                            <Input
+                                id="username"
+                                autoComplete="nickname"
+                                placeholder="What should we call you?"
+                                value={username}
+                                onChange={(e) => setUsername(e.target.value)}
+                                required
+                                minLength={2}
+                                maxLength={24}
+                                className="h-11 text-base sm:text-sm"
+                            />
+                        </div>
+                    )}
                     <div className="space-y-1.5">
                         <Label htmlFor="email">Email</Label>
                         <Input
