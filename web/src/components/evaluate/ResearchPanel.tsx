@@ -21,6 +21,24 @@ const ANGLE_LABELS: Record<string, string> = {
     discoveries: "New findings",
 };
 
+const JOB_LABELS: Record<string, string> = {
+    fact_check: "Checks your fact",
+    ideal_gap: "Ideal gap",
+    extra: "Extra",
+};
+
+const CHECK_STYLE: Record<string, string> = {
+    correct: "bg-ev-success/10 text-ev-success",
+    outdated: "bg-ev-warning/10 text-ev-warning",
+    wrong: "bg-ev-danger/10 text-ev-danger",
+};
+
+const PRIORITY_STYLE: Record<string, string> = {
+    "must-use": "bg-ev-danger/10 text-ev-danger",
+    useful: "bg-ev-accent/10 text-ev-accent",
+    optional: "bg-ev-subtle text-ev-muted",
+};
+
 const asArray = <T,>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
 
 function host(url: string) {
@@ -91,6 +109,39 @@ export function ResearchPanel({ research }: { research?: AnyRecord | null }) {
                                 </div>
                             )}
 
+                            {asArray<AnyRecord>(plan.ideal_needs).length > 0 && (
+                                <div className="border-t border-ev-border pt-4">
+                                    <div className="mb-2 font-semibold text-ev-text">What an ideal answer needs (used to plan the research)</div>
+                                    <div className="space-y-2 text-xs">
+                                        {asArray<AnyRecord>(plan.ideal_needs).map((d, i) => (
+                                            <div key={i}>
+                                                <p className="font-medium text-ev-text">{d.demand}</p>
+                                                <div className="mt-1 flex flex-wrap gap-1.5">
+                                                    {asArray<string>(d.dimensions).map((dim, j) => {
+                                                        const cov = asArray<AnyRecord>(plan.answer_map).find((m) => m.dimension === dim)?.coverage;
+                                                        return (
+                                                            <span
+                                                                key={j}
+                                                                className={cn(
+                                                                    "rounded-md px-2 py-0.5 ring-1 ring-ev-border",
+                                                                    cov === "covered" && "bg-ev-success/10 text-ev-success",
+                                                                    cov === "weak" && "bg-ev-warning/10 text-ev-warning",
+                                                                    cov === "missing" && "bg-ev-danger/10 text-ev-danger",
+                                                                    !cov && "bg-ev-subtle text-ev-text",
+                                                                )}
+                                                            >
+                                                                {dim}
+                                                                {cov ? ` · ${cov}` : ""}
+                                                            </span>
+                                                        );
+                                                    })}
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+                            )}
+
                             {angles.length > 0 && (
                                 <div className="border-t border-ev-border pt-4">
                                     <div className="mb-2 flex items-center gap-2 font-semibold text-ev-text">
@@ -101,9 +152,15 @@ export function ResearchPanel({ research }: { research?: AnyRecord | null }) {
                                         {angles.map((a, i) => (
                                             <div role="listitem" key={i}>
                                                 <div className="text-xs font-semibold uppercase tracking-wide text-ev-accent">
+                                                    {a.job ? `${JOB_LABELS[a.job] ?? a.job} · ` : ""}
                                                     {ANGLE_LABELS[a.angle] ?? a.angle}
                                                 </div>
-                                                {a.target && (
+                                                {a.job && (a.dimension || a.student_line) && (
+                                                    <p className="text-xs text-ev-text">
+                                                        {a.student_line ? <>You wrote: “{a.student_line}”</> : <>Dimension: {a.dimension}</>}
+                                                    </p>
+                                                )}
+                                                {!a.job && a.target && (
                                                     <p className="text-xs text-ev-text">
                                                         <span className="font-medium">{a.serves === "gap" ? "Fills a gap: " : a.serves === "student_point" ? "Checks your point: " : "Question dimension: "}</span>
                                                         {a.target}
@@ -131,14 +188,36 @@ export function ResearchPanel({ research }: { research?: AnyRecord | null }) {
                                             <div role="listitem" key={i} className="rounded-xl border border-ev-border bg-ev-bg p-3">
                                                 <div className="mb-1 flex flex-wrap items-center gap-2 text-[11px]">
                                                     <span className="rounded-md bg-ev-info/10 px-1.5 py-0.5 font-semibold text-ev-info">
-                                                        {ANGLE_LABELS[f.angle] ?? f.angle}
+                                                        {f.job ? JOB_LABELS[f.job] ?? f.job : ANGLE_LABELS[f.angle] ?? f.angle}
                                                     </span>
+                                                    {f.check && (
+                                                        <span className={cn("rounded-md px-1.5 py-0.5 font-semibold capitalize", CHECK_STYLE[f.check] ?? "bg-ev-subtle text-ev-muted")}>
+                                                            {f.check}
+                                                        </span>
+                                                    )}
+                                                    {f.priority && f.job !== "fact_check" && (
+                                                        <span className={cn("rounded-md px-1.5 py-0.5 font-semibold", PRIORITY_STYLE[f.priority] ?? "bg-ev-subtle text-ev-muted")}>
+                                                            {f.priority}
+                                                        </span>
+                                                    )}
+                                                    {f.status && <span className="text-ev-muted">{f.status}</span>}
                                                     {f.date && <span className="text-ev-muted">{f.date}</span>}
                                                     {f.verified_link === false && (
                                                         <span className="rounded-md bg-ev-warning/10 px-1.5 py-0.5 text-ev-warning">link not verified</span>
                                                     )}
                                                 </div>
                                                 <p className="text-ev-text">{f.finding}</p>
+                                                {f.correct_value && (
+                                                    <p className="mt-1 text-xs text-ev-text">
+                                                        <span className="font-medium">Correct: </span>
+                                                        {f.correct_value}
+                                                    </p>
+                                                )}
+                                                {f.job && (f.student_line || f.dimension) && (
+                                                    <p className="mt-1 text-xs text-ev-text">
+                                                        {f.student_line ? <>About your line: “{f.student_line}”</> : <>Fills: {f.dimension}</>}
+                                                    </p>
+                                                )}
                                                 {f.links_to?.target && (
                                                     <p className="mt-1 text-xs text-ev-text">
                                                         <span className="font-medium">{f.links_to.kind === "gap" ? "Fills a gap: " : f.links_to.kind === "student_point" ? "About your point: " : "Question dimension: "}</span>
