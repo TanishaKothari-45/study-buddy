@@ -205,9 +205,15 @@ export function AnswerDropzone({
                             className="overflow-hidden"
                         >
                             <div className="flex items-center gap-3 rounded-xl border border-ev-border bg-ev-surface p-2">
-                                <div className="flex h-14 w-12 shrink-0 items-center justify-center overflow-hidden rounded-md bg-ev-subtle ring-1 ring-ev-border">
+                                {/* The page lands like a sheet dropped on a desk */}
+                                <motion.div
+                                    initial={{ opacity: 0, y: -14, rotate: index % 2 ? 7 : -7 }}
+                                    animate={{ opacity: 1, y: 0, rotate: 0 }}
+                                    transition={{ type: "spring", stiffness: 380, damping: 16, delay: 0.05 }}
+                                    className="flex h-14 w-12 shrink-0 items-center justify-center overflow-hidden rounded-md bg-ev-subtle shadow-sm ring-1 ring-ev-border"
+                                >
                                     <Thumb file={file} />
-                                </div>
+                                </motion.div>
                                 <div className="min-w-0 flex-1">
                                     <p className="text-sm font-semibold text-ev-text">Page {index + 1}</p>
                                     <p className="truncate text-xs text-ev-muted">

@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { blueprintLines } from "@/lib/blueprintLines";
+import { CountUp, Highlight, ScoreRing } from "@/components/evaluate/motion";
 
 /* The result shape comes from the evaluator (see convex/evaluation/prompts.ts).
    The model can leave fields out, so everything here is read defensively. */
@@ -73,9 +74,15 @@ const item = {
 
 /* ── Building blocks ──────────────────────────────────────────── */
 
+const chipPop = {
+    hidden: { opacity: 0, scale: 0.6 },
+    show: { opacity: 1, scale: 1, transition: { type: "spring" as const, stiffness: 420, damping: 18 } },
+};
+
 function Chip({ children, tone = "neutral" }: { children: ReactNode; tone?: "neutral" | "accent" }) {
     return (
-        <span
+        <motion.span
+            variants={chipPop}
             className={cn(
                 "inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium",
                 tone === "accent"
@@ -84,7 +91,7 @@ function Chip({ children, tone = "neutral" }: { children: ReactNode; tone?: "neu
             )}
         >
             {children}
-        </span>
+        </motion.span>
     );
 }
 
@@ -96,24 +103,33 @@ function Stat({ value, label, tone }: { value: number; label: string; tone: "suc
     }[tone];
     return (
         <div className={cn("rounded-xl px-3 py-2.5 sm:px-4 sm:py-3", toneClass)}>
-            <motion.p
-                initial={{ opacity: 0, scale: 0.8 }}
-                animate={{ opacity: 1, scale: 1 }}
-                transition={{ type: "spring", stiffness: 300, damping: 20, delay: 0.15 }}
-                className="text-2xl font-semibold tabular-nums"
-            >
-                {value}
-            </motion.p>
+            <p className="text-2xl font-semibold tabular-nums">
+                <CountUp value={value} />
+            </p>
             <p className="text-[11px] font-medium leading-tight opacity-80 sm:text-xs">{label}</p>
         </div>
     );
 }
+
+/* Each section keeps one colour so students learn where things are:
+   red = gaps and fact errors, amber = directive, purple = current affairs,
+   green = the ideal answer, blue = maps and presentation. */
+type Tone = "accent" | "danger" | "warning" | "success" | "info" | "plum";
+const TONE_ICON: Record<Tone, string> = {
+    accent: "bg-ev-accent/10 text-ev-accent",
+    danger: "bg-ev-danger/10 text-ev-danger",
+    warning: "bg-ev-warning/10 text-ev-warning",
+    success: "bg-ev-success/10 text-ev-success",
+    info: "bg-ev-info/10 text-ev-info",
+    plum: "bg-ev-plum/10 text-ev-plum",
+};
 
 function Section({
     icon: Icon,
     title,
     subtitle,
     count,
+    tone = "accent",
     defaultOpen = true,
     children,
 }: {
@@ -121,6 +137,7 @@ function Section({
     title: string;
     subtitle?: string;
     count?: number;
+    tone?: Tone;
     defaultOpen?: boolean;
     children: ReactNode;
 }) {
@@ -128,6 +145,9 @@ function Section({
     return (
         <motion.section
             variants={item}
+            initial="hidden"
+            whileInView="show"
+            viewport={{ once: true, amount: 0.15 }}
             className="overflow-hidden rounded-2xl border border-ev-border bg-ev-surface shadow-sm"
         >
             <button
@@ -136,7 +156,7 @@ function Section({
                 aria-expanded={open}
                 className="flex min-h-[56px] w-full items-center gap-3 px-4 py-3.5 text-left sm:px-5 sm:py-4 transition-colors hover:bg-ev-subtle/60"
             >
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-ev-accent/10 text-ev-accent">
+                <span className={cn("flex h-8 w-8 shrink-0 items-center justify-center rounded-lg", TONE_ICON[tone])}>
                     <Icon className="h-4 w-4" />
                 </span>
                 <span className="min-w-0 flex-1">
@@ -214,6 +234,13 @@ const VERDICT_STYLE: Record<string, string> = {
     "wrong fact": "bg-ev-danger/10 text-ev-danger",
 };
 
+// Highlighter colour for a quoted line, by what is wrong with it.
+const HL_COLOR: Record<string, string> = {
+    weak: "hsl(var(--warning) / 0.22)",
+    "wrong fact": "hsl(var(--danger) / 0.2)",
+    "off-topic": "hsl(var(--text-muted) / 0.18)",
+};
+
 function YourLine({ line }: { line: AnyRecord }) {
     const evidence = asText(line.evidence);
     return (
@@ -231,7 +258,9 @@ function YourLine({ line }: { line: AnyRecord }) {
             {asText(line.you_wrote) && (
                 <p className="text-ev-muted">
                     <span className="font-medium">You wrote: </span>
-                    <span className="italic">“{line.you_wrote}”</span>
+                    <span className="italic text-ev-text/90">
+                        “<Highlight color={HL_COLOR[asText(line.verdict)] ?? "hsl(var(--warning) / 0.22)"}>{line.you_wrote}</Highlight>”
+                    </span>
                 </p>
             )}
             {asText(line.comment) && <p className="text-ev-text/90">{line.comment}</p>}
@@ -582,12 +611,13 @@ function VerdictCard({ verdict, strengths }: { verdict: AnyRecord; strengths: st
                     <MessageSquareQuote className="h-4 w-4 text-ev-accent" /> Examiner&apos;s verdict
                 </p>
                 {hasScore && (
-                    <div className="rounded-xl bg-ev-accent/10 px-3 py-1.5 text-right">
-                        <p className="text-lg font-bold leading-tight text-ev-accent">
-                            {score.from === score.to ? score.from : `${score.from}–${score.to}`}
-                            <span className="text-sm font-semibold text-ev-muted"> / {score.out_of}</span>
+                    <div className="flex items-center gap-2.5">
+                        <p className="text-right text-[11px] font-medium uppercase leading-tight tracking-wide text-ev-muted">
+                            Likely
+                            <br />
+                            score
                         </p>
-                        <p className="text-[11px] font-medium uppercase tracking-wide text-ev-muted">Likely score</p>
+                        <ScoreRing from={score.from} to={score.to} outOf={typeof score.out_of === "number" ? score.out_of : 10} />
                     </div>
                 )}
             </div>
@@ -698,13 +728,16 @@ export function EvaluationReport({ result }: { result: AnyRecord }) {
             {/* Summary */}
             <motion.div variants={item} className="overflow-hidden rounded-2xl border border-ev-border bg-ev-surface shadow-sm">
                 <div className="bg-gradient-to-br from-ev-accent/10 via-transparent to-transparent p-4 sm:p-6">
-                    <div className="mb-3 flex flex-wrap gap-2">
+                    <motion.div
+                        className="mb-3 flex flex-wrap gap-2"
+                        variants={{ hidden: {}, show: { transition: { staggerChildren: 0.06, delayChildren: 0.15 } } }}
+                    >
                         {id.gs_paper && <Chip tone="accent">{id.gs_paper}</Chip>}
                         {(id.subject_domain || id.primary_domain) && <Chip>{id.subject_domain || id.primary_domain}</Chip>}
                         {secondary.map((s: string, i: number) => <Chip key={i}>{s}</Chip>)}
                         {result.marks && <Chip>{result.marks} marks</Chip>}
                         {result.word_count && <Chip>{result.word_count} words</Chip>}
-                    </div>
+                    </motion.div>
                     <p className="text-xs font-medium uppercase tracking-wide text-ev-muted">Question</p>
                     <h2 className="mt-1 text-base font-semibold leading-snug text-ev-text sm:text-lg">
                         {result.question || "Question read from your answer sheet"}
@@ -809,7 +842,7 @@ export function EvaluationReport({ result }: { result: AnyRecord }) {
 
             {/* Examiner blueprint */}
             {(asArray(blueprint.key_demands_of_the_question).length > 0 || structure.introduction || asArray(blueprint.non_negotiables).length > 0) && (
-                <Section icon={Target} title="What the examiner expected" subtitle="The blueprint a top answer follows" defaultOpen={false}>
+                <Section icon={Target} title="What the examiner expected" tone="success" subtitle="The blueprint a top answer follows" defaultOpen={false}>
                     <div className="space-y-6">
                         {asArray<string>(blueprint.key_demands_of_the_question).length > 0 && (
                             <div>
@@ -850,13 +883,13 @@ export function EvaluationReport({ result }: { result: AnyRecord }) {
 
             {/* Merged review */}
             {merged && (
-                <Section icon={ListChecks} title="Your answer vs the ideal" subtitle="Part by part: what you covered, what was weak or missing, and the fix" count={reviewItems.length}>
+                <Section icon={ListChecks} title="Your answer vs the ideal" tone="danger" subtitle="Part by part: what you covered, what was weak or missing, and the fix" count={reviewItems.length}>
                     <AnswerVsIdeal groups={review} top={top} />
                 </Section>
             )}
 
             {merged && factErrors.length > 0 && (
-                <Section icon={CircleX} title="Fact check" subtitle="Facts to correct" count={factErrors.length}>
+                <Section icon={CircleX} title="Fact check" tone="danger" subtitle="Facts to correct" count={factErrors.length}>
                     <div className="divide-y divide-ev-border">
                         {factErrors.map((f, i) => (
                             <div key={i} className="space-y-1.5 py-3 text-sm">
@@ -880,13 +913,13 @@ export function EvaluationReport({ result }: { result: AnyRecord }) {
             )}
 
             {merged && fb.visual_feedback && (
-                <Section icon={ImageIcon} title="Maps and diagrams" subtitle="Would a visual earn marks here?">
+                <Section icon={ImageIcon} title="Maps and diagrams" tone="info" subtitle="Would a visual earn marks here?">
                     <VisualFeedback value={fb.visual_feedback} />
                 </Section>
             )}
 
             {merged && presentation.length > 0 && (
-                <Section icon={PenLine} title="Presentation" subtitle="Tone, wording and layout" count={presentation.length} defaultOpen={false}>
+                <Section icon={PenLine} title="Presentation" tone="info" subtitle="Tone, wording and layout" count={presentation.length} defaultOpen={false}>
                     <div className="divide-y divide-ev-border">
                         {presentation.map((pItem, i) => (
                             <div key={i} className="space-y-1.5 py-3 text-sm">
@@ -909,7 +942,7 @@ export function EvaluationReport({ result }: { result: AnyRecord }) {
 
             {/* Margin comments */}
             {margin.length > 0 && (
-                <Section icon={BookOpenCheck} title="Margin comments" subtitle="What an examiner would write beside your answer" count={margin.length}>
+                <Section icon={BookOpenCheck} title="Margin comments" tone="danger" subtitle="What an examiner would write beside your answer" count={margin.length}>
                     <div className="mb-4 flex flex-wrap gap-1.5">
                         {(["all", "high", "medium", "low"] as const).map((s) => {
                             const n = s === "all" ? margin.length : margin.filter((m) => m.severity === s).length;
@@ -976,7 +1009,7 @@ export function EvaluationReport({ result }: { result: AnyRecord }) {
 
             {/* Directive */}
             {directive && (directive.directive_identified || directive.alignment_assessment) && (
-                <Section icon={Compass} title="Directive alignment" subtitle="Did the answer do what the question asked?" defaultOpen={false}>
+                <Section icon={Compass} title="Directive alignment" tone="warning" subtitle="Did the answer do what the question asked?" defaultOpen={false}>
                     {directive.directive_identified && (
                         <div className="mb-3 flex flex-wrap items-center gap-2">
                             <span className="text-ev-muted">Directive:</span>
@@ -1030,7 +1063,7 @@ export function EvaluationReport({ result }: { result: AnyRecord }) {
 
             {/* Current affairs */}
             {ca && (
-                <Section icon={Newspaper} title="Current affairs" subtitle="How well recent developments were used" defaultOpen={false}>
+                <Section icon={Newspaper} title="Current affairs" tone="plum" subtitle="How well recent developments were used" defaultOpen={false}>
                     <CurrentAffairs ca={ca} />
                 </Section>
             )}

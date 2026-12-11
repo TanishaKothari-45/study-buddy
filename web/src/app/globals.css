@@ -19,6 +19,7 @@
   --color-ev-warning: hsl(var(--warning));
   --color-ev-danger: hsl(var(--danger));
   --color-ev-info: hsl(var(--info));
+  --color-ev-plum: hsl(var(--plum));
 }
 
 :root {
@@ -55,6 +56,7 @@
   --warning: 34 82% 44%;
   --danger: 4 62% 50%;
   --info: 205 55% 42%;
+  --plum: 280 38% 48%;
 }
 
 .dark {
@@ -89,6 +91,7 @@
   --warning: 38 85% 60%;
   --danger: 4 75% 66%;
   --info: 205 65% 65%;
+  --plum: 280 50% 72%;
 }
 
 * {
@@ -295,9 +298,70 @@ li strong {
   animation: ev-scan 2.2s ease-in-out infinite;
 }
 
+/* Loader scenes. Each step sets --ev-c to its colour; only transform and
+   opacity animate, so cheap phones keep these on the compositor. */
+.ev-line { position: relative; overflow: hidden; }
+.ev-line::after {
+  content: ""; position: absolute; inset: 0; background: var(--ev-c);
+  transform: scaleX(0); transform-origin: left;
+}
+@keyframes ev-fly {
+  0% { transform: translateY(56px) rotate(-6deg); opacity: 0; }
+  45%, 80% { transform: none; opacity: 1; }
+  100% { transform: translateY(-56px) rotate(4deg); opacity: 0; }
+}
+[data-ev-stage="uploading"] .ev-sheet { animation: ev-fly 1.4s cubic-bezier(.2,.8,.2,1) infinite; }
+.ev-reader { opacity: 0; transition: opacity .3s; }
+[data-ev-stage="reading"] .ev-reader { opacity: 1; }
+@keyframes ev-read { 0%, 10% { transform: scaleX(0); } 40%, 100% { transform: scaleX(1); } }
+[data-ev-stage="reading"] .ev-line::after { animation: ev-read 2.2s ease-in-out infinite; animation-delay: calc(var(--n) * .2s); }
+@keyframes ev-pop { from { opacity: 0; transform: scale(.5); } to { opacity: 1; transform: none; } }
+.ev-src { opacity: 0; }
+[data-ev-stage="researching"] .ev-src { animation: ev-pop .45s cubic-bezier(.34,1.56,.64,1) forwards; animation-delay: calc(var(--n) * .4s); }
+.ev-pen path { stroke-dasharray: 60; stroke-dashoffset: 60; }
+@keyframes ev-draw { to { stroke-dashoffset: 0; } }
+@keyframes ev-pen-loop { 0% { stroke-dashoffset: 60; } 30%, 85% { stroke-dashoffset: 0; } 100% { stroke-dashoffset: 0; opacity: 0; } }
+[data-ev-stage="grading"] .ev-pen path { animation: ev-pen-loop 4.5s ease-out infinite; animation-delay: calc(var(--n) * .6s); }
+@keyframes ev-write { 0% { transform: scaleX(0); } 50%, 100% { transform: scaleX(1); } }
+[data-ev-stage="finalizing"] .ev-line::after { animation: ev-write 2.4s ease-out infinite; animation-delay: calc(var(--n) * .25s); }
+@keyframes ev-breathe { from { opacity: .45; } to { opacity: 1; } }
+.ev-breathe { animation: ev-breathe 1.2s ease-in-out infinite alternate; }
+
+/* Finished step: tick draws, then a small burst of dots */
+.ev-tick path { stroke-dasharray: 20; stroke-dashoffset: 20; animation: ev-draw .35s ease-out forwards; }
+@keyframes ev-spark {
+  0% { opacity: 1; transform: rotate(var(--a)) translateX(7px); }
+  100% { opacity: 0; transform: rotate(var(--a)) translateX(22px); }
+}
+.ev-spark {
+  position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px;
+  border-radius: 9999px; background: var(--ev-c); opacity: 0;
+  animation: ev-spark .55s ease-out forwards;
+}
+
+/* Highlighter sweep over a quoted line, once, when it scrolls into view */
+.ev-hl {
+  background-image: linear-gradient(var(--ev-hl), var(--ev-hl));
+  background-repeat: no-repeat; background-position: left center; background-size: 0% 85%;
+  -webkit-box-decoration-break: clone; box-decoration-break: clone;
+  border-radius: 3px; padding: 0 2px;
+  transition: background-size .7s cubic-bezier(.2,.8,.2,1);
+}
+.ev-hl[data-on="true"] { background-size: 100% 85%; }
+
 @media (prefers-reduced-motion: reduce) {
   .ev-shimmer,
-  .ev-scan {
-    animation: none;
+  .ev-scan,
+  .ev-sheet,
+  .ev-line::after,
+  .ev-src,
+  .ev-pen path,
+  .ev-breathe,
+  .ev-tick path,
+  .ev-spark {
+    animation: none !important;
   }
+  .ev-src, .ev-tick path { opacity: 1; stroke-dashoffset: 0; }
+  .ev-spark { display: none; }
+  .ev-hl { transition: none; }
 }

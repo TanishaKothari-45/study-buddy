@@ -2,7 +2,7 @@
 
 import { Suspense, useCallback, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { AnimatePresence, motion } from "framer-motion";
+import { AnimatePresence, MotionConfig, motion } from "framer-motion";
 import { useMutation, useQuery } from "convex/react";
 import { ConvexError } from "convex/values";
 import { AlertCircle, ArrowLeft, CheckCircle2, Clock, History, Loader2, Plus, Sparkles, XCircle } from "lucide-react";
@@ -14,6 +14,7 @@ import { EvaluationProgress, type EvaluationStage } from "@/components/evaluate/
 import { EvaluationReport } from "@/components/evaluate/EvaluationReport";
 import { JudgeReview } from "@/components/evaluate/JudgeReview";
 import { ResearchPanel } from "@/components/evaluate/ResearchPanel";
+import { ReportReadyNotice } from "@/components/evaluate/ReportReadyNotice";
 import { cn } from "@/lib/utils";
 
 function errorMessage(err: unknown): string {
@@ -120,6 +121,13 @@ function EvaluatePageInner() {
         setError(null);
         setEvaluationId(null);
     };
+
+    const verdictScore = (evaluation?.result as { feedback?: { verdict?: { score?: { from?: unknown; to?: unknown; out_of?: unknown } } } } | undefined)
+        ?.feedback?.verdict?.score;
+    const scoreText =
+        verdictScore && typeof verdictScore.from === "number" && typeof verdictScore.to === "number"
+            ? `${verdictScore.from === verdictScore.to ? verdictScore.from : `${verdictScore.from}–${verdictScore.to}`} out of ${verdictScore.out_of ?? marks ?? 10}`
+            : null;
 
     const stage: EvaluationStage = uploading ? "uploading" : ((evaluation?.stage as EvaluationStage | null) ?? "uploading");
 
@@ -356,19 +364,34 @@ function EvaluatePageInner() {
                             whileTap={{ scale: 0.98 }}
                             className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-ev-accent text-sm font-semibold text-white shadow-sm transition-colors hover:bg-ev-accent-hover disabled:cursor-not-allowed disabled:opacity-50"
                         >
-                            {running ? (
-                                <>
-                                    <Loader2 className="h-4 w-4 animate-spin" /> Evaluating…
-                                </>
-                            ) : (
-                                <>
-                                    {files.length > 0 && (!gsPaper || !marks)
-                                        ? "Pick the GS paper and marks"
-                                        : mode === "batch"
-                                          ? "Evaluate all answers"
-                                          : "Evaluate answer"}
-                                </>
-                            )}
+                            <AnimatePresence mode="wait" initial={false}>
+                                {running ? (
+                                    <motion.span
+                                        key="running"
+                                        initial={{ opacity: 0, y: 10 }}
+                                        animate={{ opacity: 1, y: 0 }}
+                                        exit={{ opacity: 0, y: -10 }}
+                                        transition={{ duration: 0.18 }}
+                                        className="flex items-center gap-2"
+                                    >
+                                        <Loader2 className="h-4 w-4 animate-spin" /> Evaluating…
+                                    </motion.span>
+                                ) : (
+                                    <motion.span
+                                        key="idle"
+                                        initial={{ opacity: 0, y: 10 }}
+                                        animate={{ opacity: 1, y: 0 }}
+                                        exit={{ opacity: 0, y: -10 }}
+                                        transition={{ duration: 0.18 }}
+                                    >
+                                        {files.length > 0 && (!gsPaper || !marks)
+                                            ? "Pick the GS paper and marks"
+                                            : mode === "batch"
+                                              ? "Evaluate all answers"
+                                              : "Evaluate answer"}
+                                    </motion.span>
+                                )}
+                            </AnimatePresence>
                         </motion.button>
                         {files.length > 0 && !running && (
                             <p className="mt-2 text-center text-xs text-ev-muted sm:hidden">
@@ -403,6 +426,7 @@ function EvaluatePageInner() {
                                 stage={stage}
                                 startedAt={evaluation?.createdAt ?? null}
                                 fileCount={evaluation?.files.length ?? files.length}
+                                gsPaper={evaluation?.gsPaper ?? gsPaper}
                                 onCancel={evaluationId ? () => cancelEvaluation({ evaluationId }) : undefined}
                             />
                         ) : evaluation?.status === "completed" && evaluation.result ? (
@@ -451,6 +475,12 @@ function EvaluatePageInner() {
                             </motion.div>
                         ) : null}
                     </AnimatePresence>
+                    <ReportReadyNotice
+                        running={running}
+                        completed={evaluation?.status === "completed"}
+                        scoreText={scoreText}
+                        onOpen={() => document.querySelector("main")?.scrollTo({ top: 0, behavior: "smooth" })}
+                    />
                 </main>
             </div>
         </div>
@@ -458,9 +488,12 @@ function EvaluatePageInner() {
 }
 
 export default function EvaluatePage() {
+    // Framer animations follow the phone's "reduce motion" setting.
     return (
         <Suspense fallback={null}>
-            <EvaluatePageInner />
+            <MotionConfig reducedMotion="user">
+                <EvaluatePageInner />
+            </MotionConfig>
         </Suspense>
     );
 }
