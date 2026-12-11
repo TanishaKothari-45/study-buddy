@@ -50,8 +50,8 @@ function BlueprintLines({ text }: { text: string }) {
                 if (!m) return <p key={i}>{line}</p>;
                 const isPart = /^Part\s+\d+/i.test(m[1]);
                 return (
-                    <p key={i} className={isPart ? "pt-1" : undefined}>
-                        <span className="font-semibold text-ev-text">{m[1]}{m[2] ? ":" : ""}</span>
+                    <p key={i} className={isPart && i > 0 ? "pt-3" : undefined}>
+                        <span className={isPart ? "font-semibold italic text-ev-text" : "font-semibold text-ev-text"}>{m[1]}{m[2] ? ":" : ""}</span>
                         {m[2] ? <> {m[2]}</> : null}
                     </p>
                 );

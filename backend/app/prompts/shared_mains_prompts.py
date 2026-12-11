@@ -326,7 +326,10 @@ This must include:
      word(s), the key terms and the explicit scope of the question.
    - Write ONE plain sentence per part of the question, starting with the
      directive's verb (e.g. "Explain why …", "Suggest how …", "Evaluate
-     whether …"). In that sentence, name what the key terms actually cover.
+     whether …").
+   - Take every key term at its full scope. If a term is broad, the demand
+     names everything it covers, and the body must cover all of it, not only
+     the most obvious part.
    - For evaluative directives (critically examine, evaluate, assess, discuss,
      to what extent, agree/disagree), the demand must state both sides and the
      need for a final judgement.
@@ -353,14 +356,19 @@ This must include:
      • The lines under each part follow the directive, as defined in the
        DIRECTIVE_DECODER (Rule 3):
          – Explain / account for / examine / suggest-type directives:
-           3–5 lines of "Dimension: 1–2 concrete points", with the dimensions
-           taken from the question's own angles (e.g. social, economic,
-           political, historical, geographical, institutional, ethical,
-           technological), not a fixed list.
+           one line per dimension, written as "<Dimension name>: 1–2
+           concrete points" (e.g. "Economic: …"). Include every distinct
+           dimension the question needs; do not merge or drop one to keep the
+           list short. Take dimensions from the question's own angles (e.g.
+           social, economic, political, historical, geographical,
+           institutional, ethical, technological), not a fixed list, and do
+           not add ones the question does not need.
          – Evaluative directives (critically examine, evaluate, assess,
            discuss, to what extent, agree/disagree): "For:" lines and
            "Against:" (or "Limitations:") lines, each with concrete points,
            then "Judgement:", a one-line reasoned position.
+     • Cover the full scope of every key term in the key demands. Never
+       narrow a broad term.
      • Across the points, cover what the question needs among causes,
        consequences, implications, perspectives, trade-offs, and evaluation
        or comparison.
@@ -385,12 +393,19 @@ This must include:
 This structure represents examiner expectations, not a fixed answer template.
 
    HOW TO WRITE THIS BLUEPRINT (it is read by the student):
-   - Plain, simple English, as if teaching. Short lines, one idea per line.
-   - Avoid examiner jargon; say plainly what is meant.
-   - Spell out short forms the first time. Give each number once, with source
-     and year, and keep it the same everywhere in the evaluation.
-   - Match depth to the marks: 10 marks → 3–4 lines per part;
-     15 marks → 4–5 lines per part.
+   - Write as if teaching a school student: everyday words, short lines, one
+     idea per line.
+   - No academic or examiner jargon. If a simpler word exists, use it
+     (e.g. "shows", not "evinces"; "use", not "utilise").
+   - Spell out every short form the first time it appears in each field (key
+     demands, introduction, body, conclusion, non-negotiables), e.g.
+     "Non-Governmental Organisation (NGO)".
+   - Give each number once, with source and year, and keep it the same
+     everywhere in the evaluation.
+   - Match depth to the marks through line length, not the number of
+     dimensions: 10 marks → one short point and example per line;
+     15 marks → up to two points per line.
+   - These rules apply to the non-negotiables too.
 
 IMPORTANT SEVERITY DISCIPLINE:
 GS Paper Philosophy may refine WHAT is expected,
@@ -717,7 +732,7 @@ You MUST return ONLY a valid JSON object in the following structure:
       ],
       "ideal_logical_structure": {{
         "introduction": "Two labelled lines. 'Start with:' the best opening (definition, data point, recent development, or historical/constitutional/theoretical reference). 'Why it matters:' significance, scope and direction.",
-        "body": "One labelled block per key demand ('Part 1 – <what it asks>:'). Under it, lines that follow the directive: 'Dimension: 1–2 concrete points' for explain/suggest-type questions, or 'For:' / 'Against:' lines then 'Judgement:' for evaluative ones. Points carry real evidence. Separate lines with new lines.",
+        "body": "One labelled block per key demand ('Part 1 – <what it asks>:'). Under it, lines that follow the directive: '<Dimension name>: 1–2 concrete points' for every dimension an explain/suggest-type question needs, or 'For:' / 'Against:' lines then 'Judgement:' for evaluative ones. Points carry real evidence. Separate lines with new lines.",
         "conclusion": "Two labelled lines. 'Sum up:' a one-line synthesis, with a judgement if the directive needs one. 'Way ahead:' a forward-looking line linked to the larger goal or value the topic serves."
       }},
       "non_negotiables": [
