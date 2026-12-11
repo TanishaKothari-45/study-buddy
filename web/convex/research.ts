@@ -94,7 +94,7 @@ export type Research = {
 
 const ANGLES = Object.keys(ANGLE_LABELS) as Angle[];
 
-const PLAN_SCHEMA = {
+export const PLAN_SCHEMA = {
   type: "object",
   properties: {
     subtopic_id: { type: "string", description: "Exact id from the taxonomy list" },
@@ -166,7 +166,7 @@ const PLAN_SCHEMA = {
 const MAX_QUERIES = 7;
 const JOB_ORDER: Record<AngleJob, number> = { fact_check: 0, ideal_gap: 1, extra: 2 };
 
-function planSystemPrompt(today: string, paper?: GsPaper | null) {
+export function planSystemPrompt(today: string, paper?: GsPaper | null) {
   return `You plan current-affairs research for grading a UPSC Civil Services Mains answer. Today is ${today}.
 The research must serve what an IDEAL answer to this question needs, not only what the student wrote: a weak answer still deserves full coverage of what the question demands.
 
@@ -238,6 +238,14 @@ function normaliseUrl(u: string) {
 
 export function todayInIndia(): string {
   return new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+}
+
+/** The planner's user message: the question and the student's main points. */
+export function planUserMessage(question: string, marks: number | null | undefined, answerPoints: string[]): string {
+  const answerBlock = answerPoints.length
+    ? `\n\nWhat the student wrote (main points, in order):\n${answerPoints.map((p, i) => `${i + 1}. ${p}`).join("\n")}`
+    : "\n\n(The student's answer could not be read; plan from the question alone and mark every angle as a gap.)";
+  return `Question${marks ? ` (${marks} marks)` : ""}:\n${question}${answerBlock}`;
 }
 
 export async function runResearch(opts: {
