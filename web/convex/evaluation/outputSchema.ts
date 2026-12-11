@@ -137,13 +137,44 @@ export const EVALUATION_RESPONSE_SCHEMA = {
         current_affairs_feedback: {
           type: "object",
           properties: {
-            relevance_expected: { type: "string", enum: ["yes", "partial", "no"] },
-            used_contemporary_references: strArray,
-            critical_misses: strArray,
-            examiner_impact: str,
-            how_to_fix: strArray,
+            relevance: { type: "string", enum: ["must have", "good to have", "not needed"] },
+            you_used: {
+              type: "array",
+              items: {
+                type: "object",
+                properties: {
+                  you_wrote: str,
+                  check: { type: "string", enum: ["correct", "outdated", "wrong", "not checked"] },
+                  note: str,
+                },
+                required: ["you_wrote", "check", "note"],
+              },
+            },
+            add: {
+              type: "array",
+              items: {
+                type: "object",
+                properties: {
+                  level: { type: "string", enum: ["must have", "good to have"] },
+                  development: str,
+                  date: str,
+                  where: str,
+                  how_to_link: str,
+                  why: str,
+                },
+                required: ["level", "development", "date", "where", "how_to_link", "why"],
+              },
+            },
+            more: {
+              type: "array",
+              items: {
+                type: "object",
+                properties: { development: str, date: str, where: str },
+                required: ["development", "date", "where"],
+              },
+            },
           },
-          required: ["relevance_expected", "used_contemporary_references", "critical_misses", "examiner_impact", "how_to_fix"],
+          required: ["relevance", "you_used", "add", "more"],
         },
       },
       required: [
@@ -181,6 +212,15 @@ export function checkEvaluation(feedback: unknown): string[] {
   if (!text(feedback.overall_assessment)) problems.push(`"overall_assessment" is empty.`);
   if (!isRec(feedback.visual_feedback) || !text(feedback.visual_feedback.needed)) {
     problems.push(`"visual_feedback" must be an object with "needed", "you_drew" and "could_add".`);
+  }
+
+  const ca = feedback.current_affairs_feedback;
+  if (isRec(ca) && Array.isArray(ca.add)) {
+    ca.add.forEach((a, i) => {
+      if (isRec(a) && !text(a.how_to_link)) {
+        problems.push(`current_affairs_feedback.add item ${i + 1} has no "how_to_link" line.`);
+      }
+    });
   }
 
   const groups = Array.isArray(feedback.answer_vs_ideal) ? feedback.answer_vs_ideal : [];

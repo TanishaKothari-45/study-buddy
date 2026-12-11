@@ -83,7 +83,11 @@ export interface CriticalGapAndRemedy {
 }
 
 export interface CurrentAffairsFeedback {
-    relevance_expected: "yes" | "partial" | "no";
+    relevance_expected?: "yes" | "partial" | "no";
+    relevance?: "must have" | "good to have" | "not needed";
+    you_used?: { you_wrote: string; check: string; note: string }[];
+    add?: { level: string; development: string; date: string; where: string; how_to_link: string; why: string }[];
+    more?: { development: string; date: string; where: string }[];
     used_contemporary_references?: string[];
     critical_misses?: string[];
     examiner_impact?: string;

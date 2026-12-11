@@ -353,6 +353,177 @@ function VisualFeedback({ value }: { value: unknown }) {
 const SEVERITY_RANK: Record<string, number> = { critical: 0, high: 1, medium: 2, low: 3 };
 
 /** The few points that matter most: critical first, then high. Marked "Top fix" in the review. */
+const CHECK_STYLE: Record<string, { mark: string; label: string; cls: string }> = {
+    correct: { mark: "✓", label: "Correct", cls: "bg-ev-success/10 text-ev-success" },
+    outdated: { mark: "!", label: "Outdated", cls: "bg-ev-warning/10 text-ev-warning" },
+    wrong: { mark: "✗", label: "Wrong", cls: "bg-ev-danger/10 text-ev-danger" },
+};
+
+function LevelChip({ level }: { level: string }) {
+    const must = level.toLowerCase().startsWith("must");
+    return (
+        <span
+            className={cn(
+                "shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide",
+                must ? "bg-ev-danger/10 text-ev-danger" : "bg-ev-accent/10 text-ev-accent",
+            )}
+        >
+            {must ? "Must have" : "Good to have"}
+        </span>
+    );
+}
+
+/** Current affairs: relevance, facts used (checked), what to add with where and how to link, and optional extras. */
+function CurrentAffairs({ ca }: { ca: AnyRecord }) {
+    const [showMore, setShowMore] = useState(false);
+    const relevance = asText(ca.relevance) || asText(ca.relevance_expected);
+    const used = asArray<AnyRecord | string>(ca.you_used);
+    const add = asArray<AnyRecord>(ca.add);
+    const more = asArray<AnyRecord>(ca.more);
+    const isNew = Array.isArray(ca.you_used) || Array.isArray(ca.add);
+    const relTone =
+        relevance === "must have" || relevance === "yes"
+            ? "bg-ev-danger/10 text-ev-danger"
+            : relevance === "good to have" || relevance === "partial"
+              ? "bg-ev-warning/10 text-ev-warning"
+              : "bg-ev-subtle text-ev-muted";
+
+    return (
+        <div className="space-y-5">
+            {relevance && (
+                <p className="flex items-center gap-2">
+                    <span className="text-ev-muted">Relevance for this question:</span>
+                    <span className={cn("rounded-full px-2.5 py-0.5 text-xs font-semibold capitalize", relTone)}>{relevance}</span>
+                </p>
+            )}
+
+            {isNew ? (
+                <>
+                    {used.length > 0 && (
+                        <div>
+                            <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-ev-muted">You used</p>
+                            <ul className="space-y-2">
+                                {used.map((u, i) => {
+                                    const item = typeof u === "string" ? { you_wrote: u } : u;
+                                    const st = CHECK_STYLE[asText(item.check)];
+                                    return (
+                                        <li key={i} className="flex items-start gap-2">
+                                            <span
+                                                className={cn(
+                                                    "mt-0.5 shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold",
+                                                    st ? st.cls : "bg-ev-subtle text-ev-muted",
+                                                )}
+                                            >
+                                                {st ? `${st.mark} ${st.label}` : "Not checked"}
+                                            </span>
+                                            <span>
+                                                <span className="italic text-ev-text">“{asText(item.you_wrote)}”</span>
+                                                {asText(item.note) && <span className="block text-ev-muted">{item.note}</span>}
+                                            </span>
+                                        </li>
+                                    );
+                                })}
+                            </ul>
+                        </div>
+                    )}
+
+                    {add.length > 0 && (
+                        <div>
+                            <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-ev-accent">Add to your answer</p>
+                            <ul className="space-y-3">
+                                {add.map((a, i) => (
+                                    <li key={i} className="rounded-lg border border-ev-border p-3">
+                                        <div className="flex flex-wrap items-start gap-2">
+                                            <LevelChip level={asText(a.level)} />
+                                            <p className="font-medium text-ev-text">
+                                                {asText(a.development)}
+                                                {asText(a.date) && <span className="font-normal text-ev-muted"> · {a.date}</span>}
+                                            </p>
+                                        </div>
+                                        <dl className="mt-2 space-y-1 text-sm">
+                                            {asText(a.where) && (
+                                                <div>
+                                                    <dt className="inline font-semibold text-ev-muted">Where: </dt>
+                                                    <dd className="inline text-ev-text/90">{a.where}</dd>
+                                                </div>
+                                            )}
+                                            {asText(a.how_to_link) && (
+                                                <div className="rounded-md bg-ev-accent/10 px-2 py-1.5">
+                                                    <dt className="inline font-semibold text-ev-accent">How to link: </dt>
+                                                    <dd className="inline text-ev-text">{a.how_to_link}</dd>
+                                                </div>
+                                            )}
+                                            {asText(a.why) && (
+                                                <div>
+                                                    <dt className="inline font-semibold text-ev-muted">Adds: </dt>
+                                                    <dd className="inline text-ev-text/90">{a.why}</dd>
+                                                </div>
+                                            )}
+                                        </dl>
+                                    </li>
+                                ))}
+                            </ul>
+                        </div>
+                    )}
+
+                    {more.length > 0 && (
+                        <div>
+                            <button
+                                type="button"
+                                onClick={() => setShowMore((v) => !v)}
+                                className="flex items-center gap-1 text-xs font-semibold uppercase tracking-wide text-ev-muted hover:text-ev-text"
+                            >
+                                <ChevronDown className={cn("h-4 w-4 transition-transform", showMore ? "" : "-rotate-90")} />
+                                More recent developments ({more.length})
+                            </button>
+                            {showMore && (
+                                <ul className="mt-2 space-y-2 pl-5">
+                                    {more.map((m, i) => (
+                                        <li key={i} className="list-disc text-ev-text/90">
+                                            {asText(m.development)}
+                                            {asText(m.date) && <span className="text-ev-muted"> · {m.date}</span>}
+                                            {asText(m.where) && <span className="block text-sm text-ev-muted">Where: {m.where}</span>}
+                                        </li>
+                                    ))}
+                                </ul>
+                            )}
+                        </div>
+                    )}
+
+                    {used.length === 0 && add.length === 0 && more.length === 0 && (
+                        <p className="text-ev-muted">Nothing to add on current affairs for this question.</p>
+                    )}
+                </>
+            ) : (
+                /* Older evaluations */
+                <>
+                    {asArray<string>(ca.used_contemporary_references).length > 0 && (
+                        <div>
+                            <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-ev-muted">You used</p>
+                            <BulletList items={asArray<string>(ca.used_contemporary_references)} marker="success" />
+                        </div>
+                    )}
+                    {asArray<string>(ca.critical_misses).length > 0 && (
+                        <div>
+                            <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-ev-danger">Missed</p>
+                            <BulletList items={asArray<string>(ca.critical_misses)} marker="danger" />
+                        </div>
+                    )}
+                    {asText(ca.examiner_impact) && (
+                        <p className="border-l-2 border-ev-border pl-3 italic text-ev-muted">{ca.examiner_impact}</p>
+                    )}
+                    {asArray<string>(ca.how_to_fix).length > 0 && (
+                        <div className="rounded-lg bg-ev-accent/10 p-3">
+                            <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-ev-accent">How to link current affairs</p>
+                            <BulletList items={asArray<string>(ca.how_to_fix)} />
+                        </div>
+                    )}
+                </>
+            )}
+        </div>
+    );
+}
+
 function topFixes(groups: AnyRecord[], n = 3): Set<AnyRecord> {
     return new Set(
         groups
@@ -716,44 +887,7 @@ export function EvaluationReport({ result }: { result: AnyRecord }) {
             {/* Current affairs */}
             {ca && (
                 <Section icon={Newspaper} title="Current affairs" subtitle="How well recent developments were used" defaultOpen={false}>
-                    {ca.relevance_expected && (
-                        <p className="mb-4 flex items-center gap-2">
-                            <span className="text-ev-muted">Contemporary relevance expected:</span>
-                            <span
-                                className={cn(
-                                    "rounded-full px-2.5 py-0.5 text-xs font-semibold capitalize",
-                                    ca.relevance_expected === "yes" && "bg-ev-success/10 text-ev-success",
-                                    ca.relevance_expected === "partial" && "bg-ev-warning/10 text-ev-warning",
-                                    ca.relevance_expected !== "yes" && ca.relevance_expected !== "partial" && "bg-ev-subtle text-ev-muted",
-                                )}
-                            >
-                                {ca.relevance_expected}
-                            </span>
-                        </p>
-                    )}
-                    <div className="space-y-4">
-                        {asArray<string>(ca.used_contemporary_references).length > 0 && (
-                            <div>
-                                <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-ev-muted">You used</p>
-                                <BulletList items={asArray<string>(ca.used_contemporary_references)} marker="success" />
-                            </div>
-                        )}
-                        {asArray<string>(ca.critical_misses).length > 0 && (
-                            <div>
-                                <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-ev-danger">Missed</p>
-                                <BulletList items={asArray<string>(ca.critical_misses)} marker="danger" />
-                            </div>
-                        )}
-                        {asText(ca.examiner_impact) && (
-                            <p className="border-l-2 border-ev-border pl-3 italic text-ev-muted">{ca.examiner_impact}</p>
-                        )}
-                        {asArray<string>(ca.how_to_fix).length > 0 && (
-                            <div className="rounded-lg bg-ev-accent/10 p-3">
-                                <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-ev-accent">How to link current affairs</p>
-                                <BulletList items={asArray<string>(ca.how_to_fix)} />
-                            </div>
-                        )}
-                    </div>
+                    <CurrentAffairs ca={ca} />
                 </Section>
             )}
         </motion.div>

@@ -242,8 +242,8 @@ export async function runResearch(opts: {
   gsPaper?: GsPaper | null;
   apiKey: string;
 }): Promise<Research> {
-  const maxFindings = 8;
-  const maxMustUse = opts.marks === 10 ? 2 : 3;
+  const maxFindings = 9;
+  const maxMustUse = opts.marks === 10 ? 3 : 4;
   const answerBlock = opts.answerPoints.length
     ? `\n\nWhat the student wrote (main points, in order):\n${opts.answerPoints.map((p, i) => `${i + 1}. ${p}`).join("\n")}`
     : "\n\n(The student's answer could not be read; plan from the question alone and mark every angle as a gap.)";
@@ -456,7 +456,7 @@ function siteOf(url: string): string {
 /** Block of text for Gemini's grading prompt: short bullets, no links. */
 export function researchForGradingPrompt(r: Research): string {
   if (r.status === "skipped") {
-    return `**CURRENT AFFAIRS RESEARCH**: A research step judged this question static (${r.plan?.question_focus ?? ""}). Set current_affairs_feedback.relevance_expected to "no" or "partial" accordingly and do not penalise missing current affairs. Do NOT search the web.`;
+    return `**CURRENT AFFAIRS RESEARCH**: A research step judged this question static (${r.plan?.question_focus ?? ""}). Set current_affairs_feedback.relevance to "not needed" or "good to have" accordingly and do not penalise missing current affairs. Do NOT search the web.`;
   }
   const all = r.findings ?? [];
   const meta = (f: ResearchFinding) => [f.date, siteOf(f.url)].filter(Boolean).join(", ");
@@ -487,8 +487,9 @@ ${body || "\n(no findings)\n"}
 How to use this research:
 - Do NOT search the web. Use only these findings and the student's own text.
 - Report every fact-check: credit correct facts, correct outdated or wrong ones (in fact_errors if wrong).
-- Use each finding at most once: either in a fix in the answer review, or in current_affairs_feedback, never both.
-- Only MUST-USE findings can make an item critical or count as a critical miss. Suggest USEFUL ones where they fit; mention OPTIONAL ones only as "could also add".
+- In current_affairs_feedback: list every fact-check under you_used; every MUST-USE and USEFUL finding the answer lacks under add; OPTIONAL ones under more. A finding may also appear as a fix in the answer review.
+- For each add item, how_to_link shows how the development supports the point it goes with.
+- Only MUST-USE findings can make an item critical in the answer review.
 - Keep each finding's status exactly as given; never call a proposal adopted, and never add claims the finding does not make.
 - If you leave a MUST-USE finding unused, say where it should go.`;
 }

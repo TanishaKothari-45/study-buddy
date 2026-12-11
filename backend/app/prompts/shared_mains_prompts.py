@@ -767,25 +767,28 @@ You MUST return ONLY a valid JSON object in the following structure:
 
     
    "current_affairs_feedback": {{
-  "relevance_expected": "yes | partial | no",
-
-  "used_contemporary_references": [
-    "List ONLY explicitly cited contemporary reports/policies/events, if any",
-    "If none cited, state: 'No explicit contemporary references used'"
-  ],
-
-  "critical_misses": [
-    "List high-impact missing contemporary developments directly relevant to the question",
-    "Include only reports/policies/events that materially affect marks (not optional add-ons)"
-  ],
-
-  "examiner_impact": "Explain in one line how missing contemporary linkage limits evaluation depth or answer quality",
-
-  "how_to_fix": [
-    "Name all specific contemporary reports/policies/events that should have been integrated based on research findings",
-    "Indicate WHERE they fit (Intro / Body dimension / Evaluation / Way Forward)"
-  ]
-}},
+      "relevance": "must have | good to have | not needed: how much current affairs matter for THIS question. 'must have' if the question has a recent trigger or any MUST-USE finding; 'good to have' if only USEFUL ones; 'not needed' for a static question",
+      "you_used": [
+        {{
+          "you_wrote": "Each current-affairs fact the student used, quoted",
+          "check": "correct | outdated | wrong | not checked (from the research fact-checks)",
+          "note": "One plain line; give the correct value if outdated or wrong"
+        }}
+      ],
+      "add": [
+        {{
+          "level": "must have | good to have (MUST-USE findings are 'must have', USEFUL ones 'good to have')",
+          "development": "What it is, in plain words, with its status kept exactly (e.g. proposed, in force)",
+          "date": "Month and year",
+          "where": "Where it goes: '<Part> > <dimension>', or 'next to your line: \"<quote>\"'",
+          "how_to_link": "One short plain line showing how this development supports the point it goes with (a short model sentence the student could write is fine)",
+          "why": "One plain line on what it adds to the answer"
+        }}
+      ],
+      "more": [
+        {{ "development": "OPTIONAL findings, same style", "date": "Month and year", "where": "Where it could go" }}
+      ]
+    }},
 
 
     "visual_feedback": {{
