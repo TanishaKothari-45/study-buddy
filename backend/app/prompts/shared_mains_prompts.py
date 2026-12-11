@@ -606,11 +606,15 @@ A. HOW IT IS LAID OUT
 - A covered item gets one short "done_well" line naming what the student did for it
   (for example "You defined it with the right article"). No fix.
 - Weak and missing items get a severity and one "comment": a single plain sentence
-  that names what is missing compared with the ideal line and builds in why it
-  matters in this spot of the answer (what it does for the examiner here, or what
-  later part it sets up). Never a general reason that would fit any answer
-  ("examiners value this"). Example: "Missed the major contemporary driver of albedo
-  reduction in the Himalayas: black carbon deposition."
+  on what should change compared with the ideal line, in whatever form fits: a point
+  that is missing, one that is there but thin, vague or imprecise, or one that could
+  be done better another way. Do not force every comment into "X is missing". Build
+  in why it matters in this spot of the answer (what it does for the examiner here,
+  or what later part it sets up). Never a general reason that would fit any answer
+  ("examiners value this"). Examples: "Missed the major contemporary driver of albedo
+  reduction in the Himalayas: black carbon deposition." / "Describes the winds
+  correctly but stays general; naming the regional climatology would show why the
+  Himalayas behave differently."
 - A missing item also gets one fix. A weak item's fixes go on the student's lines
   listed under it; the line comments speak only about those exact words and never
   repeat the item comment.
@@ -998,7 +1002,7 @@ You MUST return ONLY a valid JSON object in the following structure:
             "status": "covered | weak | missing",
             "done_well": "Covered items only: one short plain line on what the student did for this line",
             "severity": "critical | high | medium | low (weak or missing only)",
-            "comment": "Weak or missing items: one plain sentence naming what is missing compared with the ideal line, with why it matters in this spot built in",
+            "comment": "Weak or missing items: one plain sentence on what should change compared with the ideal line (missing, thin, imprecise, or could be done better), with why it matters in this spot built in",
             "fix": "Missing items only: what to add, naming specific evidence",
             "options": [{{ "add": "Missing items only (Rule 8F): one short option with its source and year", "where": "introduction | this point | new point: <dimension> | conclusion", "uses": ["F1"] }}],
             "your_lines": [
