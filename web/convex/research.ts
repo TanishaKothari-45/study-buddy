@@ -27,7 +27,8 @@ import {
 
 export type GsPaper = Paper["id"];
 
-const DEFAULT_RESEARCH_MODEL = "claude-opus-5-5";
+/** The research plan. Sonnet medium matched Opus medium in a blind test on 3 answers (Dec 2026) at about a third of the cost. Set RESEARCH_MODEL=claude-opus-5-5 to switch back. */
+const DEFAULT_RESEARCH_MODEL = "claude-sonnet-5-5";
 /** The search step runs on Sonnet (medium effort) to save cost. Override with RESEARCH_SEARCH_MODEL / RESEARCH_SEARCH_EFFORT. */
 const DEFAULT_SEARCH_MODEL = "claude-sonnet-5-5";
 const FALLBACK_BETA = "server-side-fallback-2026-07-01";
