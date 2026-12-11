@@ -217,7 +217,8 @@ export async function runResearch(opts: {
     paper: subtopic?.paper,
     topic: subtopic?.topic,
   };
-  const allowed = sourcesFor(plan.subtopic_id);
+  let allowed = sourcesFor(plan.subtopic_id);
+  const refused: string[] = [];
   const totalQueries = plan.angles.reduce((n, a) => n + a.queries.length, 0);
 
   if (plan.angles.length === 0 || totalQueries === 0) {
@@ -256,8 +257,10 @@ ${planForSearch}`,
   let finalText = "";
   let searches = 0;
 
-  for (let i = 0; i <= MAX_PAUSE_RESUMES; i++) {
-    const msg = await client.beta.messages
+  for (let i = 0; i <= MAX_PAUSE_RESUMES + 2; i++) {
+    let msg;
+    try {
+      msg = await client.beta.messages
       .stream({
         model,
         max_tokens: 16000,
@@ -276,6 +279,19 @@ ${planForSearch}`,
         messages,
       })
       .finalMessage();
+    } catch (err) {
+      // Some sites block Anthropic's crawler and the API rejects them in
+      // allowed_domains. Drop them and try again.
+      const text = err instanceof Error ? err.message : String(err);
+      const match = text.match(/domains are not accessible[^[]*\[([^\]]*)\]/);
+      if (!match) throw err;
+      const blocked = [...match[1].matchAll(/'([^']+)'|"([^"]+)"/g)].map((m) => m[1] ?? m[2]);
+      if (blocked.length === 0) throw err;
+      refused.push(...blocked);
+      allowed = allowed.filter((d) => !blocked.includes(d));
+      if (allowed.length === 0) throw new Error("None of this subtopic's sources can be searched.");
+      continue;
+    }
     inputTokens += msg.usage.input_tokens;
     outputTokens += msg.usage.output_tokens;
     searches += msg.usage.server_tool_use?.web_search_requests ?? 0;
@@ -327,7 +343,9 @@ ${planForSearch}`,
     sources_seen: [...seen.values()].slice(0, 40),
     marks: opts.marks ?? null,
     answer_points: opts.answerPoints,
-    note: parsed.note || undefined,
+    note: [parsed.note, refused.length ? `Sites that block search and were skipped: ${refused.join(", ")}.` : ""]
+      .filter(Boolean)
+      .join(" ") || undefined,
     usage: { inputTokens, outputTokens, searches },
   };
 }

@@ -46,12 +46,15 @@ export type Subtopic = {
 export type Topic = { id: string; label: string; subtopics: Subtopic[] };
 export type Paper = { id: "GS1" | "GS2" | "GS3" | "GS4"; label: string; topics: Topic[] };
 
-/** Always searched, whatever the subtopic. */
+/** Always searched, whatever the subtopic.
+ *  The Hindu and Indian Express block Anthropic's search crawler, so they
+ *  can't be listed here; the research step also drops any other site the
+ *  search tool refuses. */
 export const CORE_SOURCES = [
   "pib.gov.in",
   "prsindia.org",
-  "thehindu.com",
-  "indianexpress.com",
+  "newsonair.gov.in",
+  "ddnews.gov.in",
 ];
 
 const s = (id: string, label: string, angles: Angle[], sources: string[]): Subtopic => ({
