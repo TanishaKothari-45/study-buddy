@@ -190,7 +190,7 @@ function hashId(seed: string, hexChars: number): string {
 }
 
 function nanos(ms: number): string {
-  return `${BigInt(Math.round(ms)) * 1_000_000n}`;
+  return `${BigInt(Math.round(ms)) * BigInt(1_000_000)}`;
 }
 
 function json(value: unknown): string {
