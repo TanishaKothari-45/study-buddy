@@ -351,7 +351,7 @@ Instructions for this research:
 - In "intermediate_steps", set "research_findings" to short versions of the findings above and leave "topics" and "search_queries" empty.
 - Judge current_affairs_feedback ONLY against these findings and the student's own text. Do not introduce other recent developments from memory.
 - Use each finding for what it's tagged with: credit or correct the student's point, or suggest it for the gap or dimension, saying where in the answer it fits.
-- "how_to_fix" may only name developments listed above, and at most ${r.marks === 15 ? 3 : 2} of them, because the student has little room in the word limit.`;
+- "how_to_fix" may only name developments listed above.`;
 }
 
 export function researchForJudge(r: Research | undefined | null): string | null {
