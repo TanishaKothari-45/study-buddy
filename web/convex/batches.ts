@@ -3,7 +3,7 @@ import { internalMutation, internalQuery, mutation, query } from "./_generated/s
 import { internal } from "./_generated/api";
 import { getAuthUserId } from "@convex-dev/auth/server";
 import type { Id } from "./_generated/dataModel";
-import { gsPaper } from "./schema";
+import { gsPaper, marksValue } from "./schema";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 
 const MAX_IMAGES = 40;
@@ -22,7 +22,8 @@ async function requireUser(ctx: QueryCtx | MutationCtx): Promise<Id<"users">> {
 export const create = mutation({
   args: {
     files: v.array(v.object({ storageId: v.id("_storage"), name: v.string() })),
-    gsPaper: v.optional(gsPaper),
+    gsPaper: gsPaper,
+    defaultMarks: marksValue,
   },
   handler: async (ctx, args) => {
     const userId = await requireUser(ctx);
@@ -56,7 +57,7 @@ export const create = mutation({
       throw new ConvexError("We're still reading your last sheet. Wait a moment and try again.");
     }
 
-    const batchId = await ctx.db.insert("batches", { userId, status: "detecting", files, gsPaper: args.gsPaper, createdAt: Date.now() });
+    const batchId = await ctx.db.insert("batches", { userId, status: "detecting", files, gsPaper: args.gsPaper, defaultMarks: args.defaultMarks, createdAt: Date.now() });
     await ctx.scheduler.runAfter(0, internal.batchRunner.detect, { batchId });
     return batchId;
   },
@@ -76,7 +77,7 @@ export const get = query({
         return {
           questionNumber: a.questionNumber,
           question: a.question,
-          marks: a.marks ?? null,
+          marks: a.marks ?? batch.defaultMarks ?? null,
           pages: a.startPage === a.endPage ? `${a.startPage}` : `${a.startPage}–${a.endPage}`,
           evaluationId: a.evaluationId ?? null,
           status: e?.status ?? "queued",
@@ -111,6 +112,56 @@ export const cancel = mutation({
       }
     }
     if (batch.status === "detecting") await ctx.db.patch(batchId, { status: "cancelled" });
+  },
+});
+
+/**
+ * Change one answer's marks. If it was already evaluated, it is evaluated again
+ * with the new marks. Not allowed while that answer is being evaluated.
+ */
+export const setAnswerMarks = mutation({
+  args: { batchId: v.id("batches"), questionNumber: v.number(), marks: marksValue },
+  handler: async (ctx, { batchId, questionNumber, marks }) => {
+    const userId = await requireUser(ctx);
+    const batch = await ctx.db.get(batchId);
+    if (batch === null || batch.userId !== userId) throw new ConvexError("Sheet not found.");
+    const answers = batch.answers ?? [];
+    const idx = answers.findIndex((a) => a.questionNumber === questionNumber);
+    if (idx === -1) throw new ConvexError("Answer not found.");
+    const answer = answers[idx];
+    if (answer.marks === marks) return;
+
+    const e = answer.evaluationId ? await ctx.db.get(answer.evaluationId) : null;
+    if (e?.status === "processing") {
+      throw new ConvexError("This answer is being evaluated right now. Change its marks when it finishes.");
+    }
+    const next = [...answers];
+    next[idx] = { ...answer, marks };
+    await ctx.db.patch(batchId, { answers: next });
+
+    if (e === null) return;
+    if (e.status === "queued") {
+      await ctx.db.patch(e._id, { marks });
+      return;
+    }
+    // Already finished (or failed/cancelled): evaluate again with the new marks.
+    await ctx.db.patch(e._id, {
+      marks,
+      status: "queued",
+      stage: "uploading",
+      result: undefined,
+      error: undefined,
+      evaluatorModel: undefined,
+      judgeStatus: undefined,
+      judgeModel: undefined,
+      judge: undefined,
+      judgeError: undefined,
+      judgeUsage: undefined,
+      research: undefined,
+      startedAt: undefined,
+      completedAt: undefined,
+    });
+    await ctx.scheduler.runAfter(0, internal.evaluationRunner.run, { evaluationId: e._id });
   },
 });
 
@@ -152,12 +203,15 @@ export const startAnswers = internalMutation({
     if (batch === null || batch.status !== "detecting") return;
     const saved = [];
     for (const [i, a] of answers.entries()) {
+      // Marks read from the sheet win; otherwise the sheet default the student picked.
+      const marks: 10 | 15 | undefined = a.marks === 10 || a.marks === 15 ? a.marks : batch.defaultMarks;
       const evaluationId = await ctx.db.insert("evaluations", {
         userId: batch.userId,
         mode: "single",
         batchId,
         questionNumber: a.questionNumber,
         gsPaper: batch.gsPaper,
+        marks,
         status: "queued",
         stage: "uploading",
         providedQuestion: a.question || undefined,
@@ -168,7 +222,7 @@ export const startAnswers = internalMutation({
       saved.push({
         questionNumber: a.questionNumber,
         question: a.question,
-        marks: a.marks,
+        marks,
         startPage: a.startPage,
         endPage: a.endPage,
         evaluationId,

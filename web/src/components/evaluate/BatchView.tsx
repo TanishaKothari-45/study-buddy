@@ -1,6 +1,8 @@
 "use client";
 
 import { motion } from "framer-motion";
+import { useState } from "react";
+import { ConvexError } from "convex/values";
 import { useMutation, useQuery } from "convex/react";
 import { CheckCircle2, ChevronRight, Clock, Loader2, ScanSearch, XCircle } from "lucide-react";
 import { api } from "@convex/_generated/api";
@@ -26,6 +28,16 @@ export function BatchView({
 }) {
     const batch = useQuery(api.batches.get, { batchId });
     const cancel = useMutation(api.batches.cancel);
+    const setAnswerMarks = useMutation(api.batches.setAnswerMarks);
+    const [marksError, setMarksError] = useState<string | null>(null);
+    const changeMarks = async (questionNumber: number, marks: 10 | 15) => {
+        setMarksError(null);
+        try {
+            await setAnswerMarks({ batchId, questionNumber, marks });
+        } catch (err) {
+            setMarksError(err instanceof ConvexError ? String(err.data) : "Couldn't change the marks. Try again.");
+        }
+    };
 
     if (batch === undefined) {
         return (
@@ -117,22 +129,26 @@ export function BatchView({
                 />
             </div>
 
+            {marksError && <p role="alert" className="text-sm text-ev-danger">{marksError}</p>}
             <div role="list" className="space-y-2">
                 {batch.answers.map((a, i) => {
                     const finished = a.status === "completed";
                     const failed = a.status === "failed" || a.status === "cancelled";
                     const Icon = finished ? CheckCircle2 : failed ? XCircle : a.status === "processing" ? Loader2 : Clock;
                     return (
-                        <motion.button
+                        <motion.div
                             role="listitem"
                             key={a.evaluationId ?? i}
-                            type="button"
                             initial={{ opacity: 0, y: 6 }}
                             animate={{ opacity: 1, y: 0 }}
                             transition={{ delay: i * 0.04 }}
+                            className="flex w-full items-center gap-2 rounded-xl border border-ev-border bg-ev-surface p-3 shadow-sm transition-colors hover:border-ev-accent/40 sm:p-4"
+                        >
+                        <button
+                            type="button"
                             disabled={!a.evaluationId}
                             onClick={() => a.evaluationId && onOpen(a.evaluationId)}
-                            className="flex w-full items-center gap-3 rounded-xl border border-ev-border bg-ev-surface p-3 text-left shadow-sm transition-colors hover:border-ev-accent/40 sm:p-4"
+                            className="flex min-w-0 flex-1 items-center gap-3 text-left"
                         >
                             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-ev-subtle text-sm font-semibold text-ev-text">
                                 Q{a.questionNumber}
@@ -141,7 +157,6 @@ export function BatchView({
                                 <p className="line-clamp-2 text-sm text-ev-text">{a.question || "Question not visible on the sheet"}</p>
                                 <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-ev-muted">
                                     <span>Page {a.pages}</span>
-                                    {a.marks && <span>· {a.marks} marks</span>}
                                     <span
                                         className={cn(
                                             "inline-flex items-center gap-1",
@@ -164,8 +179,29 @@ export function BatchView({
                                     {a.judgeTrust !== null && <span>· Claude trust {a.judgeTrust}/10</span>}
                                 </p>
                             </div>
-                            <ChevronRight className="h-4 w-4 shrink-0 text-ev-muted" />
-                        </motion.button>
+                        </button>
+                        <select
+                            aria-label={`Marks for question ${a.questionNumber}`}
+                            value={a.marks ?? ""}
+                            disabled={a.status === "processing"}
+                            title={a.status === "processing" ? "Being evaluated now; change it when it finishes" : "Changing marks re-evaluates a finished answer"}
+                            onChange={(e) => changeMarks(a.questionNumber, Number(e.target.value) as 10 | 15)}
+                            className="h-9 shrink-0 rounded-lg border border-ev-border bg-ev-bg px-2 text-xs text-ev-text disabled:opacity-50"
+                        >
+                            {a.marks === null && <option value="">Marks?</option>}
+                            <option value={10}>10 marks</option>
+                            <option value={15}>15 marks</option>
+                        </select>
+                        <button
+                            type="button"
+                            aria-label={`Open question ${a.questionNumber}`}
+                            disabled={!a.evaluationId}
+                            onClick={() => a.evaluationId && onOpen(a.evaluationId)}
+                            className="shrink-0 p-1"
+                        >
+                            <ChevronRight className="h-4 w-4 text-ev-muted" />
+                        </button>
+                        </motion.div>
                     );
                 })}
             </div>

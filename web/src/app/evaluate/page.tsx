@@ -38,6 +38,7 @@ function EvaluatePageInner() {
     const batchId = (searchParams.get("batch") as Id<"batches"> | null) ?? null;
     const [mode, setMode] = useState<"single" | "batch">("single");
     const [gsPaper, setGsPaper] = useState<"GS1" | "GS2" | "GS3" | "GS4" | null>(null);
+    const [marks, setMarks] = useState<10 | 15 | null>(null);
 
     const [files, setFiles] = useState<File[]>([]);
     const [question, setQuestion] = useState("");
@@ -70,6 +71,10 @@ function EvaluatePageInner() {
             setError("Add at least one page of your answer.");
             return;
         }
+        if (!gsPaper || !marks) {
+            setError("Pick the GS paper and the marks first.");
+            return;
+        }
         setError(null);
         setUploading(true);
         // On phones the form hides and the progress card takes its place.
@@ -90,11 +95,12 @@ function EvaluatePageInner() {
                 }),
             );
             if (mode === "batch") {
-                openBatch(await createBatch({ files: uploaded, gsPaper: gsPaper ?? undefined }));
+                openBatch(await createBatch({ files: uploaded, gsPaper: gsPaper!, defaultMarks: marks! }));
             } else {
                 const id = await createEvaluation({
                     question: question.trim() || undefined,
-                    gsPaper: gsPaper ?? undefined,
+                    gsPaper: gsPaper!,
+                    marks: marks!,
                     files: uploaded,
                 });
                 setEvaluationId(id);
@@ -110,6 +116,7 @@ function EvaluatePageInner() {
         setFiles([]);
         setQuestion("");
         setGsPaper(null);
+        setMarks(null);
         setError(null);
         setEvaluationId(null);
     };
@@ -254,12 +261,12 @@ function EvaluatePageInner() {
                         <div className="space-y-5">
                         <div>
                             <p className="mb-2 flex items-baseline justify-between text-sm font-semibold text-ev-text">
-                                GS paper <span className="text-xs font-normal text-ev-muted">Helps us find the right current affairs</span>
+                                GS paper <span className="text-xs font-normal text-ev-muted">Required</span>
                             </p>
-                            <div role="radiogroup" aria-label="GS paper" className="grid grid-cols-5 gap-1.5">
-                                {(["GS1", "GS2", "GS3", "GS4", null] as const).map((p) => (
+                            <div role="radiogroup" aria-label="GS paper" className="grid grid-cols-4 gap-1.5">
+                                {(["GS1", "GS2", "GS3", "GS4"] as const).map((p) => (
                                     <button
-                                        key={p ?? "auto"}
+                                        key={p}
                                         type="button"
                                         role="radio"
                                         aria-checked={gsPaper === p}
@@ -272,12 +279,41 @@ function EvaluatePageInner() {
                                                 : "border-ev-border text-ev-muted hover:text-ev-text",
                                         )}
                                     >
-                                        {p ?? "Not sure"}
+                                        {p}
                                     </button>
                                 ))}
                             </div>
                             {mode === "batch" && (
-                                <p className="mt-1.5 text-xs text-ev-muted">Applies to every answer on the sheet. Pick &quot;Not sure&quot; if they&apos;re from different papers.</p>
+                                <p className="mt-1.5 text-xs text-ev-muted">Applies to every answer on the sheet.</p>
+                            )}
+                        </div>
+
+                        <div>
+                            <p className="mb-2 flex items-baseline justify-between text-sm font-semibold text-ev-text">
+                                Marks <span className="text-xs font-normal text-ev-muted">Sets the word limit we judge against</span>
+                            </p>
+                            <div role="radiogroup" aria-label="Marks" className="grid grid-cols-2 gap-1.5">
+                                {([10, 15] as const).map((m) => (
+                                    <button
+                                        key={m}
+                                        type="button"
+                                        role="radio"
+                                        aria-checked={marks === m}
+                                        disabled={running}
+                                        onClick={() => setMarks(m)}
+                                        className={cn(
+                                            "h-10 rounded-lg border text-sm font-medium transition-colors",
+                                            marks === m
+                                                ? "border-ev-accent bg-ev-accent/10 text-ev-accent"
+                                                : "border-ev-border text-ev-muted hover:text-ev-text",
+                                        )}
+                                    >
+                                        {m} marks · {m === 10 ? 150 : 250} words
+                                    </button>
+                                ))}
+                            </div>
+                            {mode === "batch" && (
+                                <p className="mt-1.5 text-xs text-ev-muted">Used for questions where we can&apos;t read the marks. You can change any question&apos;s marks on the next screen.</p>
                             )}
                         </div>
 
@@ -316,7 +352,7 @@ function EvaluatePageInner() {
                         <div className="sticky bottom-0 -mx-5 -mb-5 rounded-b-2xl border-t border-ev-border bg-ev-surface/95 px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-4 backdrop-blur sm:static sm:m-0 sm:border-0 sm:bg-transparent sm:p-0 sm:backdrop-blur-none">
                         <motion.button
                             type="submit"
-                            disabled={running || files.length === 0}
+                            disabled={running || files.length === 0 || !gsPaper || !marks}
                             whileTap={{ scale: 0.98 }}
                             className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-ev-accent text-sm font-semibold text-white shadow-sm transition-colors hover:bg-ev-accent-hover disabled:cursor-not-allowed disabled:opacity-50"
                         >
@@ -325,7 +361,13 @@ function EvaluatePageInner() {
                                     <Loader2 className="h-4 w-4 animate-spin" /> Evaluating…
                                 </>
                             ) : (
-                                <>{mode === "batch" ? "Evaluate all answers" : "Evaluate answer"}</>
+                                <>
+                                    {files.length > 0 && (!gsPaper || !marks)
+                                        ? "Pick the GS paper and marks"
+                                        : mode === "batch"
+                                          ? "Evaluate all answers"
+                                          : "Evaluate answer"}
+                                </>
                             )}
                         </motion.button>
                         {files.length > 0 && !running && (

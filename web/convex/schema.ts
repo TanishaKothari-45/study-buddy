@@ -20,6 +20,9 @@ export const evaluationStage = v.union(
 
 export const gsPaper = v.union(v.literal("GS1"), v.literal("GS2"), v.literal("GS3"), v.literal("GS4"));
 
+/** Mains marks: 10 (150-word limit) or 15 (250-word limit). */
+export const marksValue = v.union(v.literal(10), v.literal(15));
+
 export default defineSchema({
   // The app owns the users table. Convex Auth stores only the id that
   // users.createUserPassword returns; the email lives in the username component.
@@ -54,6 +57,8 @@ export default defineSchema({
     ),
     error: v.optional(v.string()),
     gsPaper: v.optional(v.union(v.literal("GS1"), v.literal("GS2"), v.literal("GS3"), v.literal("GS4"))),
+    /** Marks used for answers whose marks can't be read from the sheet. */
+    defaultMarks: v.optional(v.union(v.literal(10), v.literal(15))),
     createdAt: v.number(),
   }).index("by_user", ["userId", "createdAt"]),
 
@@ -65,6 +70,8 @@ export default defineSchema({
     questionNumber: v.optional(v.number()),
     /** GS paper the student picked, if any. Narrows the syllabus classification. */
     gsPaper: v.optional(v.union(v.literal("GS1"), v.literal("GS2"), v.literal("GS3"), v.literal("GS4"))),
+    /** Marks the student picked (or the sheet default / detected marks in a batch). 10 = 150 words, 15 = 250. */
+    marks: v.optional(v.union(v.literal(10), v.literal(15))),
     status: evaluationStatus,
     stage: v.optional(evaluationStage),
     /** The question the student typed, if any. Otherwise Gemini reads it from the files. */

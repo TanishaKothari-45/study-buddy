@@ -120,7 +120,7 @@ export const run = internalAction({
           });
           const read = JSON.parse(extracted.text ?? "{}") as { question?: string; marks?: number; answer_points?: string[] };
           const question = evaluation.providedQuestion?.trim() || (read.question ?? "").trim();
-          const marks = read.marks ?? null;
+          const marks = evaluation.marks ?? read.marks ?? null;
           const answerPoints = Array.isArray(read.answer_points) ? read.answer_points.slice(0, 15) : [];
           research = question
             ? await runResearch({ question, marks, answerPoints, gsPaper: evaluation.gsPaper, apiKey: anthropicKey })
@@ -148,6 +148,10 @@ export const run = internalAction({
       });
       if (evaluation.gsPaper) {
         userPrompt += `\n\n**GS PAPER (given by the student)**: This answer is for ${evaluation.gsPaper}. Use ${evaluation.gsPaper} as "gs_paper" and pick the domain within it.`;
+      }
+      if (evaluation.marks) {
+        const words = evaluation.marks === 10 ? 150 : 250;
+        userPrompt += `\n\n**MARKS (given by the student)**: This is a ${evaluation.marks}-mark question with a ${words}-word limit. Use "marks": ${evaluation.marks} and "word_count": ${words}, even if the page shows something else. Judge the answer's length, depth, ideal structure and line-comment limits against ${evaluation.marks} marks and ${words} words.`;
       }
       userPrompt += useResearch
         ? `\n\n${researchForGradingPrompt(research)}`
@@ -184,7 +188,10 @@ export const run = internalAction({
 
       // 4. Parse, check every section is there, and re-ask once if not.
       if (!(await ctx.runMutation(internal.evaluations.setStage, { evaluationId, stage: "finalizing" }))) return;
-      let parsed = parseEvaluationResponse(responseText);
+      // The student's choice of marks wins over what Gemini read.
+      const withMarks = (p: ReturnType<typeof parseEvaluationResponse>) =>
+        evaluation.marks ? { ...p, marks: evaluation.marks, word_count: evaluation.marks === 10 ? 150 : 250 } : p;
+      let parsed = withMarks(parseEvaluationResponse(responseText));
       let problems = checkEvaluation(parsed.feedback);
       if (problems.length > 0) {
         console.warn(`Evaluation ${evaluationId}: reply incomplete, re-asking once`, problems);
@@ -201,7 +208,7 @@ export const run = internalAction({
               ],
             },
           ]);
-          const retried = parseEvaluationResponse(retryText);
+          const retried = withMarks(parseEvaluationResponse(retryText));
           const retryProblems = checkEvaluation(retried.feedback);
           if (retryProblems.length < problems.length) {
             responseText = retryText;
