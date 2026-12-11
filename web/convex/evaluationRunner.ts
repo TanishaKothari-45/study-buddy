@@ -241,11 +241,12 @@ export const run = internalAction({
         if (problems.length > 0) console.warn(`Evaluation ${evaluationId}: still incomplete after re-ask`, problems);
       }
 
-      // 5. Final accuracy pass: Claude checks every fact against the findings and fixes
+      // 5. Optional final accuracy pass: Claude checks every fact against the findings and fixes
       // self-contradictions with exact text replacements (nothing is removed).
+      // OFF by default so we see Gemini's own accuracy; set FACT_CHECK=on in Convex env to enable.
       let factCorrections: FactCorrection[] | undefined;
       let factCheckError: string | undefined;
-      if (anthropicKey) {
+      if (anthropicKey && (process.env.FACT_CHECK ?? "").trim().toLowerCase() === "on") {
         const checked = await factCheckFeedback({
           feedback: parsed.feedback,
           question: evaluation.providedQuestion || readQuestion || parsed.question,
