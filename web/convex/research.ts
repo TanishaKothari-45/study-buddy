@@ -25,6 +25,7 @@ import {
   taxonomyForPrompt,
 } from "./evaluation/currentAffairsTaxonomy";
 import { type Observation, WEB_SEARCH_FEE_USD, claudeUsage, promptVersion } from "./tracing";
+import { fanOutSearch } from "./researchFanout";
 
 export type GsPaper = Paper["id"];
 
@@ -81,6 +82,7 @@ export type Research = {
   model?: string;
   /** Model that ran the web searches (the plan uses `model`). */
   search_model?: string;
+  search_mode?: SearchMode;
   today: string;
   plan?: ResearchPlan & { subtopic_label?: string; paper?: string; topic?: string };
   sources_allowed?: string[];
@@ -91,7 +93,7 @@ export type Research = {
   answer_points?: string[];
   note?: string;
   error?: string;
-  usage?: { inputTokens: number; outputTokens: number; searches: number };
+  usage?: { inputTokens: number; outputTokens: number; searches: number; cacheReadTokens?: number; cacheWriteTokens?: number };
 };
 
 const ANGLES = Object.keys(ANGLE_LABELS) as Angle[];
@@ -168,6 +170,28 @@ export const PLAN_SCHEMA = {
 const MAX_QUERIES = 7;
 const JOB_ORDER: Record<AngleJob, number> = { fact_check: 0, ideal_gap: 1, extra: 2 };
 
+/** Rules every search call follows when writing findings (shared by both search modes). */
+export function findingRules(today: string, maxMustUse: number): string {
+  return `Rules for findings:
+- Only developments from the last 24 months before ${today}, unless an older item is still the defining reference (say so).
+- Each finding must come from a page you actually saw in search results. Copy its URL exactly.
+- Prefer official sources (government, courts, regulators, commissions) over news, and news over commentary.
+- State each finding exactly as the source does, in 25-45 plain words, with month and year. Never upgrade its status: something proposed, announced or called for is not adopted or in force.
+- Tag each finding:
+  - job: fact_check / ideal_gap / extra (from the plan)
+  - dimension: the ideal dimension it serves
+  - student_line: the student's point it relates to, quoted, or empty if it fills a gap
+  - status: data / in force / proposed or announced / event / judgment
+  - priority: must-use = directly strengthens a key demand and would change marks (at most ${maxMustUse}); useful = adds value; optional = nice to have
+  - for fact_check: check = correct / outdated / wrong, and correct_value if not correct (otherwise leave both as given below)
+- Order findings: fact-checks, then must-use, useful, optional.
+- If you find nothing recent and relevant, return fewer findings rather than padding.
+`;
+}
+
+/** The JSON shape both search modes reply with. */
+export const FINDINGS_JSON_FORMAT = `{"findings":[{"job":"fact_check|ideal_gap|extra","dimension":"<ideal dimension>","student_line":"<quote or empty>","status":"data|in force|proposed or announced|event|judgment","priority":"must-use|useful|optional","check":"correct|outdated|wrong| (empty unless fact_check)","correct_value":"<if outdated or wrong, else empty>","finding":"<25-45 words, as the source states it>","date":"<YYYY-MM or YYYY-MM-DD>","source_title":"<page title>","url":"<exact url>","why_it_matters":"<one line: how the student should use it>"}],"note":"<one line on coverage gaps, or empty>"}`;
+
 export function planSystemPrompt(today: string, paper?: GsPaper | null) {
   return `You plan current-affairs research for grading a UPSC Civil Services Mains answer. Today is ${today}.
 The research must serve what an IDEAL answer to this question needs, not only what the student wrote: a weak answer still deserves full coverage of what the question demands.
@@ -203,26 +227,12 @@ function searchSystemPrompt(today: string, maxFindings: number, maxMustUse: numb
 
 Run the planned searches with the web_search tool in the plan's order: fact_check angles first, then ideal_gap, then extra. Run each planned query once and do not add searches beyond the plan. You have ${maxSearches} searches in total. Only if a search is left over after every planned query has run, and a planned search returned nothing useful, you may retry that one search once with different wording. Then return at most ${maxFindings} findings.
 
-Rules for findings:
-- Only developments from the last 24 months before ${today}, unless an older item is still the defining reference (say so).
-- Each finding must come from a page you actually saw in search results. Copy its URL exactly.
-- Prefer official sources (government, courts, regulators, commissions) over news, and news over commentary.
-- State each finding exactly as the source does, in 25-45 plain words, with month and year. Never upgrade its status: something proposed, announced or called for is not adopted or in force.
-- Tag each finding:
-  - job: fact_check / ideal_gap / extra (from the plan)
-  - dimension: the ideal dimension it serves
-  - student_line: the student's point it relates to, quoted, or empty if it fills a gap
-  - status: data / in force / proposed or announced / event / judgment
-  - priority: must-use = directly strengthens a key demand and would change marks (at most ${maxMustUse}); useful = adds value; optional = nice to have
-  - for fact_check: check = correct / outdated / wrong, and correct_value if not correct (otherwise leave both as given below)
-- Order findings: fact-checks, then must-use, useful, optional.
-- If you find nothing recent and relevant, return fewer findings rather than padding.
-
+${findingRules(today, maxMustUse)}
 When you're done, reply with ONLY this JSON (no prose, no code fence):
-{"findings":[{"job":"fact_check|ideal_gap|extra","dimension":"<ideal dimension>","student_line":"<quote or empty>","status":"data|in force|proposed or announced|event|judgment","priority":"must-use|useful|optional","check":"correct|outdated|wrong| (empty unless fact_check)","correct_value":"<if outdated or wrong, else empty>","finding":"<25-45 words, as the source states it>","date":"<YYYY-MM or YYYY-MM-DD>","source_title":"<page title>","url":"<exact url>","why_it_matters":"<one line: how the student should use it>"}],"note":"<one line on coverage gaps, or empty>"}`;
+${FINDINGS_JSON_FORMAT}`;
 }
 
-function extractJson(text: string): any {
+export function extractJson(text: string): any {
   const cleaned = text.trim().replace(/^```(?:json)?/, "").replace(/```$/, "").trim();
   try {
     return JSON.parse(cleaned);
@@ -234,7 +244,7 @@ function extractJson(text: string): any {
   }
 }
 
-function normaliseUrl(u: string) {
+export function normaliseUrl(u: string) {
   return u.replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/[#?].*$/, "").replace(/\/$/, "");
 }
 
@@ -258,7 +268,13 @@ type ResearchOpts = {
   apiKey: string;
   /** Langfuse parent span (see tracing.ts). */
   trace?: Observation;
+  /** Skip the plan call and use this plan (experiments). */
+  presetPlan?: ResearchPlan;
+  /** Override RESEARCH_SEARCH_MODE (experiments). */
+  searchMode?: SearchMode;
 };
+
+export type SearchMode = "single" | "fanout";
 
 /** Version of the research prompts (date and paper fixed), for Langfuse. */
 export const RESEARCH_PROMPT_VERSION = promptVersion(planSystemPrompt("YYYY-MM-DD", null), searchSystemPrompt("YYYY-MM-DD", 9, 4, MAX_QUERIES));
@@ -313,6 +329,10 @@ async function runResearchSteps(opts: ResearchOpts, span: Observation | undefine
   let outputTokens = 0;
 
   // 1. Plan.
+  let plan: ResearchPlan;
+  if (opts.presetPlan) {
+    plan = structuredClone(opts.presetPlan);
+  } else {
   const planSystem = planSystemPrompt(today, opts.gsPaper);
   const planUser = planUserMessage(opts.question, opts.marks, opts.answerPoints);
   const planGen = span?.child("research plan", {
@@ -361,7 +381,8 @@ async function runResearchSteps(opts: ResearchOpts, span: Observation | undefine
     ...(planMsg.stop_reason === "refusal" ? { error: "refusal" } : {}),
   });
   if (planMsg.stop_reason === "refusal") throw new Error("The research planner declined this question.");
-  const plan = JSON.parse(planText) as ResearchPlan;
+  plan = JSON.parse(planText) as ResearchPlan;
+  }
   // Keep at most MAX_QUERIES queries, spent in job order (fact-checks first).
   plan.angles.sort((a, b) => (JOB_ORDER[a.job ?? "extra"] ?? 2) - (JOB_ORDER[b.job ?? "extra"] ?? 2));
   let budget = MAX_QUERIES;
@@ -394,6 +415,51 @@ async function runResearchSteps(opts: ResearchOpts, span: Observation | undefine
   }
 
   // 2. Search, restricted to the subtopic's sources.
+  // "fanout": one small call per planned query, all at once (see researchFanout.ts).
+  // "single" (default): one conversation runs every search in turn.
+  const searchMode: SearchMode =
+    opts.searchMode ?? ((process.env.RESEARCH_SEARCH_MODE ?? "").trim().toLowerCase() === "fanout" ? "fanout" : "single");
+  if (searchMode === "fanout") {
+    const r = await fanOutSearch({
+      client,
+      plan,
+      question: opts.question,
+      marks: opts.marks ?? null,
+      focus: plan.question_focus,
+      area: `${planOut.paper ?? "?"} > ${planOut.topic ?? "?"} > ${planOut.subtopic_label ?? plan.subtopic_id}`,
+      today,
+      maxFindings,
+      maxMustUse,
+      maxSearches: MAX_QUERIES,
+      allowed,
+      model: searchModel,
+      effort: searchEffort,
+      span,
+    });
+    return {
+      status: "completed",
+      model,
+      search_model: searchModel,
+      search_mode: "fanout",
+      today,
+      plan: planOut,
+      sources_allowed: r.allowed,
+      queries_run: r.queriesRun,
+      findings: r.findings,
+      sources_seen: r.sourcesSeen.slice(0, 40),
+      marks: opts.marks ?? null,
+      answer_points: opts.answerPoints,
+      note: r.note,
+      usage: {
+        inputTokens: inputTokens + r.inputTokens,
+        outputTokens: outputTokens + r.outputTokens,
+        searches: r.searches,
+        cacheReadTokens: r.cacheReadTokens,
+        cacheWriteTokens: r.cacheWriteTokens,
+      },
+    };
+  }
+
   const JOB_LABEL: Record<AngleJob, string> = { fact_check: "FACT-CHECK", ideal_gap: "IDEAL GAP", extra: "EXTRA" };
   const planForSearch = plan.angles
     .map(
@@ -426,6 +492,8 @@ ${planForSearch}`,
   const queriesRun: string[] = [];
   let finalText = "";
   let searches = 0;
+  let cacheReadTokens = 0;
+  let cacheWriteTokens = 0;
 
   // At most one retry on top of the plan, never more than MAX_QUERIES in all.
   const maxSearches = Math.min(MAX_QUERIES, totalQueries + 1);
@@ -482,6 +550,8 @@ ${planForSearch}`,
     }
     inputTokens += msg.usage.input_tokens;
     outputTokens += msg.usage.output_tokens;
+    cacheReadTokens += msg.usage.cache_read_input_tokens ?? 0;
+    cacheWriteTokens += msg.usage.cache_creation_input_tokens ?? 0;
     searches += msg.usage.server_tool_use?.web_search_requests ?? 0;
     if (msg.container?.id) containerId = msg.container.id;
     const callQueries = msg.content
@@ -546,6 +616,7 @@ ${planForSearch}`,
     status: "completed",
     model,
     search_model: searchModel,
+    search_mode: "single",
     today,
     plan: planOut,
     sources_allowed: allowed,
@@ -557,7 +628,7 @@ ${planForSearch}`,
     note: [parsed.note, refused.length ? `Sites that block search and were skipped: ${refused.join(", ")}.` : ""]
       .filter(Boolean)
       .join(" ") || undefined,
-    usage: { inputTokens, outputTokens, searches },
+    usage: { inputTokens, outputTokens, searches, cacheReadTokens, cacheWriteTokens },
   };
 }
 
