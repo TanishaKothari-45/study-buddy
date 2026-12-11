@@ -452,7 +452,7 @@ export function CheckedCopy({ fb, top }: { fb: AnyRecord; top: Set<AnyRecord> })
             <Slides slides={slides} subPages={subPages} />
             {tail.length > 0 && (
                 <div className="space-y-2 rounded-xl border border-ev-border p-3">
-                    <p className="text-xs font-semibold uppercase tracking-wide text-ev-muted">Notes on the whole answer</p>
+                    <p className="text-xs font-semibold uppercase tracking-wide text-ev-muted">Other notes (not placed on a page)</p>
                     {tail.map((n) => <div key={n.key}>{n.node}</div>)}
                 </div>
             )}

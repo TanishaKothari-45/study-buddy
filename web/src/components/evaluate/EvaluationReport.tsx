@@ -626,7 +626,8 @@ function LevelChip({ level }: { level: string }) {
 }
 
 /** Current affairs: relevance, facts used (checked), what to add with where and how to link, and optional extras. */
-function CurrentAffairs({ ca }: { ca: AnyRecord }) {
+/** In Page view the "Add this" items are already on the pages, so this section keeps the rest (what you used, extras) and points there. */
+function CurrentAffairs({ ca, addOnPages = false }: { ca: AnyRecord; addOnPages?: boolean }) {
     const [showMore, setShowMore] = useState(false);
     const relevance = asText(ca.relevance) || asText(ca.relevance_expected);
     const used = asArray<AnyRecord | string>(ca.you_used);
@@ -679,7 +680,10 @@ function CurrentAffairs({ ca }: { ca: AnyRecord }) {
                         </div>
                     )}
 
-                    {add.length > 0 && (
+                    {add.length > 0 && addOnPages && (
+                        <p className="text-sm text-ev-muted">The {add.length} development{add.length > 1 ? "s" : ""} to add {add.length > 1 ? "are" : "is"} marked on your pages above, each with where and how to link it.</p>
+                    )}
+                    {add.length > 0 && !addOnPages && (
                         <div>
                             <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-ev-accent">Add to your answer</p>
                             <ul className="space-y-3">
@@ -1200,7 +1204,7 @@ export function EvaluationReport({ result }: { result: AnyRecord }) {
                 </Section>
             )}
 
-            {merged && factErrors.length > 0 && (
+            {merged && !pageView && factErrors.length > 0 && (
                 <Section icon={CircleX} title="Fact check" tone="danger" subtitle="Facts to correct" count={factErrors.length}>
                     <div className="divide-y divide-ev-border">
                         {factErrors.map((f, i) => (
@@ -1219,13 +1223,13 @@ export function EvaluationReport({ result }: { result: AnyRecord }) {
                 </Section>
             )}
 
-            {merged && fb.visual_feedback && (
+            {merged && !pageView && fb.visual_feedback && (
                 <Section icon={ImageIcon} title="Maps and diagrams" tone="info" subtitle="Would a visual earn marks here?">
                     <VisualFeedback value={fb.visual_feedback} />
                 </Section>
             )}
 
-            {merged && presentation.length > 0 && (
+            {merged && !pageView && presentation.length > 0 && (
                 <Section icon={PenLine} title="Presentation" tone="info" subtitle="Tone, wording and layout" count={presentation.length} defaultOpen={false}>
                     <div className="divide-y divide-ev-border">
                         {presentation.map((pItem, i) => (
@@ -1368,7 +1372,7 @@ export function EvaluationReport({ result }: { result: AnyRecord }) {
             {/* Current affairs */}
             {ca && (
                 <Section icon={Newspaper} title="Current affairs" tone="plum" subtitle="How well recent developments were used" defaultOpen={false}>
-                    <CurrentAffairs ca={ca} />
+                    <CurrentAffairs ca={ca} addOnPages={pageView} />
                 </Section>
             )}
             </>
