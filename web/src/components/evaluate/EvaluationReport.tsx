@@ -21,6 +21,7 @@ import {
     ThumbsUp,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { blueprintLines } from "@/lib/blueprintLines";
 
 /* The result shape comes from the evaluator (see convex/evaluation/prompts.ts).
    The model can leave fields out, so everything here is read defensively. */
@@ -44,24 +45,23 @@ function formatBlueprintText(text: string): string {
 // Shows each blueprint line with its label ("Start with:", "Part 1 – …:",
 // a dimension name) in bold. "Dimension (X):" is shortened to "X".
 function BlueprintLines({ text }: { text: string }) {
-    const lines = text.split("\n").map((l) => l.trim()).filter(Boolean);
+    const lines = blueprintLines(text);
     return (
         <div className="space-y-1.5 text-sm leading-relaxed text-ev-muted">
-            {lines.map((raw, i) => {
-                const line = raw
-                    .replace(/^[-•*]\s*/, "")
-                    .replace(/^Dimension\s*\(([^)]+)\)\s*:/i, "$1:")
-                    .replace(/^Dimension\s*[–—-]\s*([^:]+):/i, "$1:");
-                const m = line.match(/^([^:]{1,80}):\s*(.*)$/);
-                if (!m) return <p key={i}>{line}</p>;
-                const isPart = /^Part\s+\d+/i.test(m[1]);
-                return (
-                    <p key={i} className={isPart && i > 0 ? "pt-3" : undefined}>
-                        <span className={isPart ? "font-semibold italic text-ev-text" : "font-semibold text-ev-text"}>{m[1]}{m[2] ? ":" : ""}</span>
-                        {m[2] ? <> {m[2]}</> : null}
+            {lines.map((l, i) =>
+                l.kind === "part" ? (
+                    <p key={i} className={cn("font-semibold italic text-ev-text", i > 0 && "pt-4")}>
+                        {l.label}
                     </p>
-                );
-            })}
+                ) : l.kind === "label" ? (
+                    <p key={i}>
+                        <span className="font-semibold text-ev-text">{l.label}:</span>
+                        {l.text ? <> {l.text}</> : null}
+                    </p>
+                ) : (
+                    <p key={i}>{l.text}</p>
+                ),
+            )}
         </div>
     );
 }

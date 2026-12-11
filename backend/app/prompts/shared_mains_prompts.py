@@ -741,9 +741,9 @@ You MUST return ONLY a valid JSON object in the following structure:
         "One plain sentence per part of the question, starting with the directive's verb and naming what its key terms cover. For evaluative directives, state both sides and the need for a judgement."
       ],
       "ideal_logical_structure": {{
-        "introduction": "Two labelled lines. 'Start with:' the best opening (definition, data point, recent development, or historical/constitutional/theoretical reference). 'Why it matters:' significance, scope and direction.",
-        "body": "One labelled block per key demand ('Part 1 – <what it asks>:'). Under it, lines that follow the directive: '<Dimension name>: 1–2 concrete points' for every dimension an explain/suggest-type question needs, or 'For:' / 'Against:' lines then 'Judgement:' for evaluative ones. Points carry real evidence. Separate lines with new lines.",
-        "conclusion": "Two labelled lines. 'Sum up:' a one-line synthesis, with a judgement if the directive needs one. 'Way ahead:' a forward-looking line linked to the larger goal or value the topic serves."
+        "introduction": "Two labelled lines. 'Start with:' the best opening (definition, data point, recent development, or historical/constitutional/theoretical reference). 'Why it matters:' significance, scope and direction. Each label starts on its own new line.",
+        "body": "One labelled block per key demand ('Part 1 – <what it asks>:'). Under it, lines that follow the directive: '<Dimension name>: 1–2 concrete points' for every dimension an explain/suggest-type question needs, or 'For:' / 'Against:' lines then 'Judgement:' for evaluative ones. Points carry real evidence. Put each Part heading and each dimension on its own new line; never join them with semicolons.",
+        "conclusion": "Two labelled lines. 'Sum up:' a one-line synthesis, with a judgement if the directive needs one. 'Way ahead:' a forward-looking line linked to the larger goal or value the topic serves. Each label starts on its own new line."
       }},
       "non_negotiables": [
         "Each must-have as a concrete, plain-language requirement for this question, not a generic label."
