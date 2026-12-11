@@ -28,6 +28,8 @@ import {
 export type GsPaper = Paper["id"];
 
 const DEFAULT_RESEARCH_MODEL = "claude-opus-5-5";
+/** The search step runs on Sonnet to save cost. Override with RESEARCH_SEARCH_MODEL. */
+const DEFAULT_SEARCH_MODEL = "claude-sonnet-5-5";
 const FALLBACK_BETA = "server-side-fallback-2026-07-01";
 const MAX_PAUSE_RESUMES = 4;
 
@@ -75,6 +77,8 @@ export type ResearchFinding = {
 export type Research = {
   status: "completed" | "skipped" | "failed";
   model?: string;
+  /** Model that ran the web searches (the plan uses `model`). */
+  search_model?: string;
   today: string;
   plan?: ResearchPlan & { subtopic_label?: string; paper?: string; topic?: string };
   sources_allowed?: string[];
@@ -249,6 +253,9 @@ export async function runResearch(opts: {
     : "\n\n(The student's answer could not be read; plan from the question alone and mark every angle as a gap.)";
   const today = todayInIndia();
   const model = process.env.RESEARCH_MODEL || DEFAULT_RESEARCH_MODEL;
+  const searchModel = process.env.RESEARCH_SEARCH_MODEL || DEFAULT_SEARCH_MODEL;
+  // Sonnet runs at high effort; if switched back to Opus, keep Opus at medium as before.
+  const searchEffort = searchModel.startsWith("claude-sonnet") ? "high" : "medium";
   const client = new Anthropic({ apiKey: opts.apiKey });
   let inputTokens = 0;
   let outputTokens = 0;
@@ -351,11 +358,14 @@ ${planForSearch}`,
     try {
       msg = await client.beta.messages
       .stream({
-        model,
-        max_tokens: 16000,
+        model: searchModel,
+        max_tokens: 32000,
         betas: [FALLBACK_BETA],
         fallbacks: "default",
-        output_config: { effort: "medium" },
+        // Caches the conversation so far, so a resumed turn (pause_turn) re-reads
+        // the earlier search results at the cache price instead of full price.
+        cache_control: { type: "ephemeral" },
+        output_config: { effort: searchEffort },
         system: searchSystemPrompt(today, maxFindings, maxMustUse),
         tools: [
           {
@@ -429,6 +439,7 @@ ${planForSearch}`,
   return {
     status: "completed",
     model,
+    search_model: searchModel,
     today,
     plan: planOut,
     sources_allowed: allowed,
