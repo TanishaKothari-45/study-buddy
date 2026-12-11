@@ -98,7 +98,7 @@ function EvaluatePageInner() {
     const stage: EvaluationStage = uploading ? "uploading" : ((evaluation?.stage as EvaluationStage | null) ?? "uploading");
 
     return (
-        <div className="mx-auto max-w-7xl px-4 pb-10 pt-6 md:px-8 md:pt-8">
+        <div className="mx-auto w-full max-w-6xl px-4 pb-10 pt-6 md:px-8 md:pt-8">
             <motion.header
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
@@ -125,15 +125,63 @@ function EvaluatePageInner() {
                 )}
             </motion.header>
 
-            <div className="grid gap-6 lg:grid-cols-[380px_minmax(0,1fr)] lg:items-start">
-                {/* Left: upload + history */}
-                <aside className={cn("space-y-6 lg:sticky lg:top-6 lg:block", (uploading || evaluationId) && "hidden")}>
+            {/* Recent evaluations: a compact strip so the feedback below gets the full width */}
+            {history && history.length > 0 && !running && (
+                <motion.div
+                    initial={{ opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    className="mb-6"
+                >
+                    <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-ev-muted">
+                        <History className="h-3.5 w-3.5" /> Recent
+                    </p>
+                    <div className="-mx-4 flex snap-x gap-2 overflow-x-auto px-4 pb-1 md:mx-0 md:px-0">
+                        {history.map((h) => {
+                            const active = h._id === evaluationId;
+                            const Icon =
+                                h.status === "completed" ? CheckCircle2 : h.status === "failed" || h.status === "cancelled" ? XCircle : Clock;
+                            return (
+                                <button
+                                    key={h._id}
+                                    type="button"
+                                    onClick={() => setEvaluationId(h._id)}
+                                    className={cn(
+                                        "flex w-60 shrink-0 snap-start items-start gap-2.5 rounded-xl border px-3 py-2.5 text-left transition-colors",
+                                        active
+                                            ? "border-ev-accent/40 bg-ev-accent/10"
+                                            : "border-ev-border bg-ev-surface hover:border-ev-accent/30",
+                                    )}
+                                >
+                                    <Icon
+                                        className={cn(
+                                            "mt-0.5 h-4 w-4 shrink-0",
+                                            h.status === "completed" && "text-ev-success",
+                                            (h.status === "failed" || h.status === "cancelled") && "text-ev-muted/60",
+                                            (h.status === "queued" || h.status === "processing") && "animate-pulse text-ev-accent",
+                                        )}
+                                    />
+                                    <span className="min-w-0">
+                                        <span className={cn("line-clamp-2 text-sm", active ? "font-medium text-ev-text" : "text-ev-text/90")}>
+                                            {h.question || "Untitled answer"}
+                                        </span>
+                                        <span className="text-xs text-ev-muted">{timeAgo(h.createdAt)}</span>
+                                    </span>
+                                </button>
+                            );
+                        })}
+                    </div>
+                </motion.div>
+            )}
+
+            <div className="space-y-6">
+                {/* Top: upload (hidden while an evaluation is open; "New evaluation" brings it back) */}
+                <section className={cn((uploading || evaluationId) && "hidden")}>
                     <motion.form
                         onSubmit={handleSubmit}
                         initial={{ opacity: 0, y: 12 }}
                         animate={{ opacity: 1, y: 0 }}
                         transition={{ delay: 0.05 }}
-                        className="space-y-5 rounded-2xl border border-ev-border bg-ev-surface p-5 shadow-sm"
+                        className="grid gap-5 rounded-2xl border border-ev-border bg-ev-surface p-5 shadow-sm lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:gap-8 lg:p-6"
                     >
                         <div>
                             <p className="mb-2 text-sm font-semibold text-ev-text">Answer sheet</p>
@@ -148,6 +196,7 @@ function EvaluatePageInner() {
                             />
                         </div>
 
+                        <div className="space-y-5">
                         <div>
                             <label htmlFor="question" className="mb-2 flex items-baseline justify-between text-sm font-semibold text-ev-text">
                                 Question <span className="text-xs font-normal text-ev-muted">Optional</span>
@@ -201,56 +250,12 @@ function EvaluatePageInner() {
                             </p>
                         )}
                         </div>
+                        </div>
                     </motion.form>
 
-                    {history && history.length > 0 && (
-                        <motion.div
-                            initial={{ opacity: 0, y: 12 }}
-                            animate={{ opacity: 1, y: 0 }}
-                            transition={{ delay: 0.1 }}
-                            className="rounded-2xl border border-ev-border bg-ev-surface p-2 shadow-sm"
-                        >
-                            <p className="flex items-center gap-1.5 px-3 pb-1 pt-2 text-xs font-semibold uppercase tracking-wide text-ev-muted">
-                                <History className="h-3.5 w-3.5" /> Recent
-                            </p>
-                            <div className="max-h-72 overflow-y-auto">
-                                {history.map((h) => {
-                                    const active = h._id === evaluationId;
-                                    const Icon =
-                                        h.status === "completed" ? CheckCircle2 : h.status === "failed" || h.status === "cancelled" ? XCircle : Clock;
-                                    return (
-                                        <button
-                                            key={h._id}
-                                            type="button"
-                                            onClick={() => setEvaluationId(h._id)}
-                                            className={cn(
-                                                "flex w-full items-start gap-2.5 rounded-lg px-3 py-2 text-left transition-colors",
-                                                active ? "bg-ev-accent/10" : "hover:bg-ev-subtle",
-                                            )}
-                                        >
-                                            <Icon
-                                                className={cn(
-                                                    "mt-0.5 h-4 w-4 shrink-0",
-                                                    h.status === "completed" && "text-ev-success",
-                                                    (h.status === "failed" || h.status === "cancelled") && "text-ev-muted/60",
-                                                    (h.status === "queued" || h.status === "processing") && "animate-pulse text-ev-accent",
-                                                )}
-                                            />
-                                            <span className="min-w-0">
-                                                <span className={cn("line-clamp-2 text-sm", active ? "font-medium text-ev-text" : "text-ev-text/90")}>
-                                                    {h.question || "Untitled answer"}
-                                                </span>
-                                                <span className="text-xs text-ev-muted">{timeAgo(h.createdAt)}</span>
-                                            </span>
-                                        </button>
-                                    );
-                                })}
-                            </div>
-                        </motion.div>
-                    )}
-                </aside>
+                </section>
 
-                {/* Right: progress / report / empty */}
+                {/* Bottom: progress / report, full width */}
                 <main className="min-w-0">
                     <AnimatePresence mode="wait">
                         {running ? (
@@ -305,28 +310,7 @@ function EvaluatePageInner() {
                                 <div className="ev-shimmer h-24 rounded-2xl" />
                                 <div className="ev-shimmer h-24 rounded-2xl" />
                             </motion.div>
-                        ) : (
-                            <motion.div
-                                key="empty"
-                                initial={{ opacity: 0, y: 12 }}
-                                animate={{ opacity: 1, y: 0 }}
-                                exit={{ opacity: 0 }}
-                                className="hidden min-h-[420px] flex-col lg:flex items-center justify-center rounded-2xl border border-dashed border-ev-border bg-ev-subtle/50 p-10 text-center"
-                            >
-                                <motion.div
-                                    animate={{ y: [0, -6, 0] }}
-                                    transition={{ duration: 3, repeat: Infinity, ease: "easeInOut" }}
-                                    className="mb-5 flex h-14 w-14 items-center justify-center rounded-2xl bg-ev-surface shadow-sm ring-1 ring-ev-border"
-                                >
-                                    <Sparkles className="h-6 w-6 text-ev-accent" />
-                                </motion.div>
-                                <p className="text-base font-semibold text-ev-text">Your feedback will appear here</p>
-                                <p className="mt-2 max-w-sm text-sm text-ev-muted">
-                                    You&apos;ll see the examiner&apos;s verdict, your strengths and gaps, margin comments, and what a
-                                    top answer would have covered.
-                                </p>
-                            </motion.div>
-                        )}
+                        ) : null}
                     </AnimatePresence>
                 </main>
             </div>
