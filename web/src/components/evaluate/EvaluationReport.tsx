@@ -420,15 +420,33 @@ export function ItemTitle({ it, className }: { it: AnyRecord; className?: string
     );
 }
 
-/** The item's own line: what a covered item did well, or what a weak item still lacks and why. */
-export function ItemNote({ it, withLines }: { it: AnyRecord; withLines: boolean }) {
-    if (it.status === "covered") return asText(it.done_well) ? <p className="text-sm text-ev-text/90">{it.done_well}</p> : null;
-    // A missing item (or an old weak item with no lines) shows its comment with its fix; a weak item with lines shows it above them.
-    if (withLines && it.status === "weak" && asText(it.comment)) return <p className="text-sm text-ev-text/90">{it.comment}</p>;
-    return null;
+/** The ideal-structure text for an item, matched by its ideal_line label ("Start with", a dimension, "Way ahead"). */
+export function idealTextFor(it: AnyRecord, rows: { label: string; text: string }[]): string {
+    const label = asText(it.ideal_line).trim().toLowerCase();
+    if (!label) return "";
+    const hit = rows.find((r) => r.label.toLowerCase() === label) ?? rows.find((r) => r.label && (r.label.toLowerCase().includes(label) || label.includes(r.label.toLowerCase())));
+    return hit?.text ?? "";
 }
 
-function ReviewItem({ it, isTop }: { it: AnyRecord; isTop: boolean }) {
+/** One row's explanation, the same in both views: the ideal, what was done well or what is missing, and why it matters here. */
+export function RowInfo({ it, ideal, showComment = true }: { it: AnyRecord; ideal?: string; showComment?: boolean }) {
+    const covered = it.status === "covered";
+    return (
+        <>
+            {covered && asText(it.done_well) && <p className="text-sm text-ev-text/90">{it.done_well}</p>}
+            {ideal && (
+                <p className="text-[13px] text-ev-muted">
+                    <span className="font-semibold text-ev-text/80">Ideal: </span>
+                    {ideal}
+                </p>
+            )}
+            {/* One sentence: what is missing, with why it matters built in. */}
+            {!covered && showComment && asText(it.comment) && <p className="text-sm text-ev-text/90">{it.comment}</p>}
+        </>
+    );
+}
+
+function ReviewItem({ it, isTop, ideal }: { it: AnyRecord; isTop: boolean; ideal?: string }) {
     const st = STATUS_STYLE[String(it.status)] ?? STATUS_STYLE.weak;
     const Icon = st.icon;
     const covered = it.status === "covered";
@@ -444,9 +462,8 @@ function ReviewItem({ it, isTop }: { it: AnyRecord; isTop: boolean }) {
                         <span className="rounded-full bg-ev-accent/15 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-ev-accent">Top fix</span>
                     )}
                 </div>
-                <ItemNote it={it} withLines={lines.length > 0} />
+                <RowInfo it={it} ideal={ideal} />
                 {/* With the student's lines listed, the fixes live on those lines. */}
-                {!covered && lines.length === 0 && asText(it.comment) && <p className="text-sm text-ev-text/90">{it.comment}</p>}
                 {!covered && lines.length === 0 && asText(it.fix) && (
                     <p className="text-sm text-ev-text/90">
                         <span className="font-semibold text-ev-success">Fix: </span>
@@ -470,7 +487,7 @@ function ReviewItem({ it, isTop }: { it: AnyRecord; isTop: boolean }) {
     );
 }
 
-export function GroupSummary({ text }: { text: string }) {
+export function GroupSummary({ text, lead }: { text: string; lead?: string }) {
     const lines = text.split("\n").map((l) => l.trim()).filter(Boolean);
     return (
         <div className="mt-1 space-y-1 text-sm text-ev-muted">
@@ -481,7 +498,10 @@ export function GroupSummary({ text }: { text: string }) {
                         <span className="font-semibold text-ev-text">Evidence:</span> {m[2]}
                     </p>
                 ) : (
-                    <p key={i}>{l}</p>
+                    <p key={i}>
+                        {lead && i === 0 && <span className="font-semibold text-ev-text">{lead} </span>}
+                        {l}
+                    </p>
                 );
             })}
         </div>
@@ -505,9 +525,9 @@ export function IdealLines({ group, structure }: { group: string; structure: Any
     );
 }
 
-/** Covered items first, then weak and missing ones, each group in its own order. Page view uses the same order. */
-export function coveredFirst(items: AnyRecord[]): AnyRecord[] {
-    return [...items.filter((it) => it.status === "covered"), ...items.filter((it) => it.status !== "covered")];
+/** Whether this part's items carry ideal-line labels (runs from ea26e9d on). */
+export function hasLabels(g: AnyRecord): boolean {
+    return asArray<AnyRecord>(g.items).some((it) => asText(it.ideal_line));
 }
 
 function AnswerVsIdeal({ groups, top, structure }: { groups: AnyRecord[]; top: Set<AnyRecord>; structure: AnyRecord }) {
@@ -516,11 +536,12 @@ function AnswerVsIdeal({ groups, top, structure }: { groups: AnyRecord[]; top: S
             {groups.map((g, gi) => (
                 <div key={gi}>
                     <h4 className="text-sm font-semibold italic text-ev-text">{asText(g.group) || `Part ${gi + 1}`}</h4>
-                    <IdealLines group={asText(g.group)} structure={structure} />
-                    {asText(g.summary) && <GroupSummary text={g.summary} />}
+                    {asText(g.summary) && <GroupSummary text={g.summary} lead="In short:" />}
+                    {/* Labelled runs fold each ideal line into its row; older runs keep the ideal as one box. */}
+                    {!hasLabels(g) && <IdealLines group={asText(g.group)} structure={structure} />}
                     <div className="mt-1 divide-y divide-ev-border">
-                        {coveredFirst(asArray<AnyRecord>(g.items)).map((it, i) => (
-                            <ReviewItem key={i} it={it} isTop={top.has(it)} />
+                        {asArray<AnyRecord>(g.items).map((it, i) => (
+                            <ReviewItem key={i} it={it} isTop={top.has(it)} ideal={idealTextFor(it, idealFor(asText(g.group), structure))} />
                         ))}
                     </div>
                 </div>

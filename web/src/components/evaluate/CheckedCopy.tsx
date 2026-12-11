@@ -2,9 +2,10 @@
 
 import { ReactNode, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
+import { idealFor } from "@/lib/blueprintLines";
 import { AFTER_PREFIX, SPACE_PREFIX, insertKey, quoteFromWhere } from "@convex/evaluation/lineBoxes";
 import { MarginNote, photoKey, usePhotoPages } from "@/components/evaluate/PhotoStrip";
-import { FixOptions, GroupSummary, IdealLines, ItemNote, ItemTitle, SeverityTag, VERDICT_STYLE, YouDrew } from "@/components/evaluate/EvaluationReport";
+import { FixOptions, GroupSummary, IdealLines, ItemTitle, RowInfo, hasLabels, idealTextFor, SeverityTag, VERDICT_STYLE, YouDrew } from "@/components/evaluate/EvaluationReport";
 
 /* The whole answer, page by page, like a checked copy: numbered red boxes on the
    student's own lines, and every note beside the line (laptop) or right under it
@@ -62,7 +63,7 @@ const TopFix = () => <Chip cls="bg-ev-accent/15 text-ev-accent uppercase trackin
 const StatusChip = ({ status }: { status: unknown }) =>
     asText(status) ? <Chip cls={status === "missing" ? "bg-ev-danger/10 text-ev-danger" : "bg-ev-warning/10 text-ev-warning"}>{asText(status)}</Chip> : null;
 
-function LineNote({ line, item, num, top, first }: { line: AnyRecord; item: AnyRecord; num?: number; top?: boolean; first?: boolean }) {
+function LineNote({ line, item, num, top, first, ideal }: { line: AnyRecord; item: AnyRecord; num?: number; top?: boolean; first?: boolean; ideal?: string }) {
     const evidence = asText(line.evidence);
     return (
         <Card
@@ -79,7 +80,7 @@ function LineNote({ line, item, num, top, first }: { line: AnyRecord; item: AnyR
             }
         >
             <p className="text-xs font-semibold text-ev-muted"><ItemTitle it={item} /></p>
-            {first && <ItemNote it={item} withLines />}
+            {first && <RowInfo it={item} ideal={ideal} />}
             {!num && asText(line.you_wrote) && <p className="italic text-ev-muted">“{line.you_wrote}”</p>}
             {asText(line.comment) && <p className="text-ev-text/90">{line.comment}</p>}
             <Fix text={line.fix} />
@@ -88,7 +89,7 @@ function LineNote({ line, item, num, top, first }: { line: AnyRecord; item: AnyR
     );
 }
 
-function MissingNote({ item, top, num }: { item: AnyRecord; top?: boolean; num?: number }) {
+function MissingNote({ item, top, num, ideal }: { item: AnyRecord; top?: boolean; num?: number; ideal?: string }) {
     return (
         <Card
             num={num}
@@ -102,7 +103,7 @@ function MissingNote({ item, top, num }: { item: AnyRecord; top?: boolean; num?:
             }
         >
             {asText(item.ideal_line) && <p className="text-xs font-semibold text-ev-muted"><ItemTitle it={item} /></p>}
-            {asText(item.comment) && <p className="text-ev-text/90">{item.comment}</p>}
+            <RowInfo it={item} ideal={ideal} />
             <Fix text={item.fix} />
             <FixOptions options={item.options} />
         </Card>
@@ -286,42 +287,38 @@ export function CheckedCopy({ fb, top }: { fb: AnyRecord; top: Set<AnyRecord> })
     const loose: Entry[] = []; // marked notes with no part yet (fact check, presentation, …)
 
     groups.forEach((g, gi) => {
+        const rows = idealFor(asText(g.group), structure);
         parts[gi].push({
             key: `s${gi}`,
             spot: null,
             node: () => (
                 <Card title={<span className="text-sm font-semibold italic text-ev-text">{asText(g.group)}</span>}>
-                    <IdealLines group={asText(g.group)} structure={structure} />
-                    {asText(g.summary) && <GroupSummary text={g.summary} />}
+                    {asText(g.summary) && <GroupSummary text={g.summary} lead="In short:" />}
+                    {!hasLabels(g) && <IdealLines group={asText(g.group)} structure={structure} />}
                 </Card>
             ),
         });
-        const covered = asArray<AnyRecord>(g.items).filter((it) => it.status === "covered" && (asText(it.element) || asText(it.ideal_line)));
-        if (covered.length)
-            parts[gi].push({
-                key: `c${gi}`,
-                spot: null,
-                node: () => (
-                    <Card tone="green" title={<span className="font-semibold text-ev-success">✓ Covered</span>}>
-                        <ul className="list-disc space-y-1 pl-5 text-ev-text/90">
-                            {covered.map((it, i) => (
-                                <li key={i}>
-                                    <ItemTitle it={it} className="font-medium" />
-                                    {asText(it.done_well) && <span className="block text-ev-muted">{it.done_well}</span>}
-                                </li>
-                            ))}
-                        </ul>
-                    </Card>
-                ),
-            });
         asArray<AnyRecord>(g.items).forEach((it, ii) => {
-            if (it.status === "covered") return;
-            const lines = asArray<AnyRecord>(it.your_lines);
-            if (lines.length === 0) {
-                parts[gi].push({ key: `m${gi}-${ii}`, spot: placeAdd(it.element), node: (n) => <MissingNote item={it} top={top.has(it)} num={n} /> });
+            const ideal = idealTextFor(it, rows);
+            if (it.status === "covered") {
+                if (!asText(it.element) && !asText(it.ideal_line)) return;
+                parts[gi].push({
+                    key: `c${gi}-${ii}`,
+                    spot: null,
+                    node: () => (
+                        <Card tone="green" title={<span className="font-semibold text-ev-success">✓ <ItemTitle it={it} /></span>}>
+                            <RowInfo it={it} ideal={ideal} />
+                        </Card>
+                    ),
+                });
                 return;
             }
-            lines.forEach((l, li) => parts[gi].push({ key: `l${gi}-${ii}-${li}`, spot: place(l.you_wrote), node: (n) => <LineNote line={l} item={it} num={n} top={top.has(it)} first={li === 0} /> }));
+            const lines = asArray<AnyRecord>(it.your_lines);
+            if (lines.length === 0) {
+                parts[gi].push({ key: `m${gi}-${ii}`, spot: placeAdd(it.element), node: (n) => <MissingNote item={it} top={top.has(it)} num={n} ideal={ideal} /> });
+                return;
+            }
+            lines.forEach((l, li) => parts[gi].push({ key: `l${gi}-${ii}-${li}`, spot: place(l.you_wrote), node: (n) => <LineNote line={l} item={it} num={n} top={top.has(it)} first={li === 0} ideal={li === 0 ? ideal : undefined} /> }));
         });
     });
 
@@ -384,7 +381,7 @@ export function CheckedCopy({ fb, top }: { fb: AnyRecord; top: Set<AnyRecord> })
     }
     // Inside a part, fixes on the page come in reading order after the part card and Covered.
     parts.forEach((list) => {
-        const head = list.filter((x) => x.key.startsWith("s") || x.key.startsWith("c"));
+        const head = list.filter((x) => x.key.startsWith("s"));
         const rest = list.filter((x) => !head.includes(x));
         const marked = rest.filter((x) => x.spot).sort((a, b) => pos(a.spot!) - pos(b.spot!));
         // Unmarked fixes keep their place next to the marked fix that came before them.
