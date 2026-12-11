@@ -35,6 +35,31 @@ function formatBlueprintText(text: string): string {
         .trim();
 }
 
+// Shows each blueprint line with its label ("Start with:", "Part 1 – …:",
+// a dimension name) in bold. "Dimension (X):" is shortened to "X".
+function BlueprintLines({ text }: { text: string }) {
+    const lines = text.split("\n").map((l) => l.trim()).filter(Boolean);
+    return (
+        <div className="space-y-1.5 text-sm leading-relaxed text-ev-muted">
+            {lines.map((raw, i) => {
+                const line = raw
+                    .replace(/^[-•*]\s*/, "")
+                    .replace(/^Dimension\s*\(([^)]+)\)\s*:/i, "$1:")
+                    .replace(/^Dimension\s*[–—-]\s*([^:]+):/i, "$1:");
+                const m = line.match(/^([^:]{1,80}):\s*(.*)$/);
+                if (!m) return <p key={i}>{line}</p>;
+                const isPart = /^Part\s+\d+/i.test(m[1]);
+                return (
+                    <p key={i} className={isPart ? "pt-1" : undefined}>
+                        <span className="font-semibold text-ev-text">{m[1]}{m[2] ? ":" : ""}</span>
+                        {m[2] ? <> {m[2]}</> : null}
+                    </p>
+                );
+            })}
+        </div>
+    );
+}
+
 const item = {
     hidden: { opacity: 0, y: 14 },
     show: { opacity: 1, y: 0, transition: { duration: 0.35, ease: "easeOut" as const } },
@@ -354,7 +379,7 @@ export function EvaluationReport({ result }: { result: AnyRecord }) {
                                                 </span>
                                                 <div>
                                                     <p className="text-sm font-semibold capitalize text-ev-text">{part}</p>
-                                                    <p className="whitespace-pre-line text-sm text-ev-muted">{formatBlueprintText(structure[part])}</p>
+                                                    <BlueprintLines text={formatBlueprintText(structure[part])} />
                                                 </div>
                                             </div>
                                         ) : null,
