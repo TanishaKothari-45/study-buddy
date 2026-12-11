@@ -122,7 +122,7 @@ export const run = internalAction({
           const marks = read.marks ?? null;
           const answerPoints = Array.isArray(read.answer_points) ? read.answer_points.slice(0, 15) : [];
           research = question
-            ? await runResearch({ question, marks, answerPoints, apiKey: anthropicKey })
+            ? await runResearch({ question, marks, answerPoints, gsPaper: evaluation.gsPaper, apiKey: anthropicKey })
             : { status: "skipped", today: todayInIndia(), note: "Couldn't read the question from the page, so Gemini searched Google itself." };
         } catch (err) {
           console.error(`Research for ${evaluationId} failed`, err);
@@ -141,10 +141,13 @@ export const run = internalAction({
       // 3. Grade.
       if (!(await ctx.runMutation(internal.evaluations.setStage, { evaluationId, stage: "grading" }))) return;
 
-      let userPrompt = buildEvaluationPrompt({
+      let userPrompt: string = buildEvaluationPrompt({
         providedQuestion: evaluation.providedQuestion,
         syllabusJson: UPSC_SYLLABUS_JSON,
       });
+      if (evaluation.gsPaper) {
+        userPrompt += `\n\n**GS PAPER (given by the student)**: This answer is for ${evaluation.gsPaper}. Use ${evaluation.gsPaper} as "gs_paper" and pick the domain within it.`;
+      }
       userPrompt += useResearch
         ? `\n\n${researchForGradingPrompt(research)}`
         : `\n\n**TODAY'S DATE**: ${todayInIndia()}. Treat developments relative to this date.`;

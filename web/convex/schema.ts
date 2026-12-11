@@ -18,6 +18,8 @@ export const evaluationStage = v.union(
   v.literal("finalizing"),
 );
 
+export const gsPaper = v.union(v.literal("GS1"), v.literal("GS2"), v.literal("GS3"), v.literal("GS4"));
+
 export default defineSchema({
   // The app owns the users table. Convex Auth stores only the id that
   // users.createUserPassword returns; the email lives in the username component.
@@ -51,6 +53,7 @@ export default defineSchema({
       ),
     ),
     error: v.optional(v.string()),
+    gsPaper: v.optional(v.union(v.literal("GS1"), v.literal("GS2"), v.literal("GS3"), v.literal("GS4"))),
     createdAt: v.number(),
   }).index("by_user", ["userId", "createdAt"]),
 
@@ -60,6 +63,8 @@ export default defineSchema({
     /** Set when this answer came from a multi-answer sheet. */
     batchId: v.optional(v.id("batches")),
     questionNumber: v.optional(v.number()),
+    /** GS paper the student picked, if any. Narrows the syllabus classification. */
+    gsPaper: v.optional(v.union(v.literal("GS1"), v.literal("GS2"), v.literal("GS3"), v.literal("GS4"))),
     status: evaluationStatus,
     stage: v.optional(evaluationStage),
     /** The question the student typed, if any. Otherwise Gemini reads it from the files. */

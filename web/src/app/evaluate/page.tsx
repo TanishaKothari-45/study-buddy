@@ -37,6 +37,7 @@ function EvaluatePageInner() {
     const evaluationId = (searchParams.get("id") as Id<"evaluations"> | null) ?? null;
     const batchId = (searchParams.get("batch") as Id<"batches"> | null) ?? null;
     const [mode, setMode] = useState<"single" | "batch">("single");
+    const [gsPaper, setGsPaper] = useState<"GS1" | "GS2" | "GS3" | "GS4" | null>(null);
 
     const [files, setFiles] = useState<File[]>([]);
     const [question, setQuestion] = useState("");
@@ -89,9 +90,13 @@ function EvaluatePageInner() {
                 }),
             );
             if (mode === "batch") {
-                openBatch(await createBatch({ files: uploaded }));
+                openBatch(await createBatch({ files: uploaded, gsPaper: gsPaper ?? undefined }));
             } else {
-                const id = await createEvaluation({ question: question.trim() || undefined, files: uploaded });
+                const id = await createEvaluation({
+                    question: question.trim() || undefined,
+                    gsPaper: gsPaper ?? undefined,
+                    files: uploaded,
+                });
                 setEvaluationId(id);
             }
         } catch (err) {
@@ -104,6 +109,7 @@ function EvaluatePageInner() {
     const startNew = () => {
         setFiles([]);
         setQuestion("");
+        setGsPaper(null);
         setError(null);
         setEvaluationId(null);
     };
@@ -246,6 +252,35 @@ function EvaluatePageInner() {
                         </div>
 
                         <div className="space-y-5">
+                        <div>
+                            <p className="mb-2 flex items-baseline justify-between text-sm font-semibold text-ev-text">
+                                GS paper <span className="text-xs font-normal text-ev-muted">Helps us find the right current affairs</span>
+                            </p>
+                            <div role="radiogroup" aria-label="GS paper" className="grid grid-cols-5 gap-1.5">
+                                {(["GS1", "GS2", "GS3", "GS4", null] as const).map((p) => (
+                                    <button
+                                        key={p ?? "auto"}
+                                        type="button"
+                                        role="radio"
+                                        aria-checked={gsPaper === p}
+                                        disabled={running}
+                                        onClick={() => setGsPaper(p)}
+                                        className={cn(
+                                            "h-10 rounded-lg border text-sm font-medium transition-colors",
+                                            gsPaper === p
+                                                ? "border-ev-accent bg-ev-accent/10 text-ev-accent"
+                                                : "border-ev-border text-ev-muted hover:text-ev-text",
+                                        )}
+                                    >
+                                        {p ?? "Not sure"}
+                                    </button>
+                                ))}
+                            </div>
+                            {mode === "batch" && (
+                                <p className="mt-1.5 text-xs text-ev-muted">Applies to every answer on the sheet. Pick &quot;Not sure&quot; if they&apos;re from different papers.</p>
+                            )}
+                        </div>
+
                         <div className={cn(mode === "batch" && "hidden")}>
                             <label htmlFor="question" className="mb-2 flex items-baseline justify-between text-sm font-semibold text-ev-text">
                                 Question <span className="text-xs font-normal text-ev-muted">Optional</span>

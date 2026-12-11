@@ -15,12 +15,15 @@
 
 import Anthropic from "@anthropic-ai/sdk";
 import {
+  type Paper,
   ANGLE_LABELS,
   type Angle,
   findSubtopic,
   sourcesFor,
   taxonomyForPrompt,
 } from "./evaluation/currentAffairsTaxonomy";
+
+export type GsPaper = Paper["id"];
 
 const DEFAULT_RESEARCH_MODEL = "claude-opus-5-5";
 const FALLBACK_BETA = "server-side-fallback-2026-07-01";
@@ -107,11 +110,11 @@ const PLAN_SCHEMA = {
   additionalProperties: false,
 } as const;
 
-function planSystemPrompt(today: string) {
+function planSystemPrompt(today: string, paper?: GsPaper | null) {
   return `You plan current-affairs research for grading a UPSC Civil Services Mains answer. Today is ${today}.
 
 Your job:
-1. Classify the question to exactly one subtopic from the taxonomy below (use its id exactly).
+1. Classify the question to exactly one subtopic from the taxonomy below (use its id exactly).${paper ? ` The student has told us this is a ${paper} question, so the list only has ${paper} subtopics.` : ""}
 2. State the question's real focus. Read the directive and keywords closely: a question on "coordination among security forces" is about coordination mechanisms and friction, not about each force's history. Research must serve that focus.
 3. Decide whether the question is static (purely conceptual or historical, where recent developments add little). If static, return at most one angle.
 4. Otherwise pick 2 to 5 angles covering the question's dimensions. Use the student's answer to sharpen them: where the student wrote a specific fact, scheme or example, plan a check on it ("student_point"); where the question demands something the answer misses, plan for that ("gap"); other important dimensions of the question are "question". A weak answer still deserves full current-affairs coverage of what the question asks.
@@ -120,7 +123,7 @@ Your job:
 Angles: ${ANGLES.map((a) => `${a} (${ANGLE_LABELS[a]})`).join("; ")}.
 
 Taxonomy (id | path | usual angles):
-${taxonomyForPrompt()}`;
+${taxonomyForPrompt(paper)}`;
 }
 
 function searchSystemPrompt(today: string, maxFindings: number) {
@@ -165,6 +168,7 @@ export async function runResearch(opts: {
   question: string;
   marks?: number | null;
   answerPoints: string[];
+  gsPaper?: GsPaper | null;
   apiKey: string;
 }): Promise<Research> {
   const maxFindings = 7;
@@ -188,7 +192,7 @@ export async function runResearch(opts: {
         effort: "medium",
         format: { type: "json_schema", schema: PLAN_SCHEMA as unknown as Record<string, unknown> },
       },
-      system: planSystemPrompt(today),
+      system: planSystemPrompt(today, opts.gsPaper),
       messages: [
         {
           role: "user",

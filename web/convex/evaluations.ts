@@ -2,7 +2,7 @@ import { ConvexError, v } from "convex/values";
 import { internalMutation, internalQuery, mutation, query } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { getAuthUserId } from "@convex-dev/auth/server";
-import { evaluationStage } from "./schema";
+import { evaluationStage, gsPaper } from "./schema";
 import type { Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 
@@ -29,6 +29,7 @@ export const generateUploadUrl = mutation({
 export const create = mutation({
   args: {
     question: v.optional(v.string()),
+    gsPaper: v.optional(gsPaper),
     files: v.array(
       v.object({
         storageId: v.id("_storage"),
@@ -76,6 +77,7 @@ export const create = mutation({
       status: "queued",
       stage: "uploading",
       providedQuestion: question ? question : undefined,
+      gsPaper: args.gsPaper,
       files,
       createdAt: Date.now(),
     });

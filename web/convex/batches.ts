@@ -3,6 +3,7 @@ import { internalMutation, internalQuery, mutation, query } from "./_generated/s
 import { internal } from "./_generated/api";
 import { getAuthUserId } from "@convex-dev/auth/server";
 import type { Id } from "./_generated/dataModel";
+import { gsPaper } from "./schema";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 
 const MAX_IMAGES = 40;
@@ -19,7 +20,10 @@ async function requireUser(ctx: QueryCtx | MutationCtx): Promise<Id<"users">> {
 
 /** Start a multi-answer evaluation: either one PDF, or photos of every page in order. */
 export const create = mutation({
-  args: { files: v.array(v.object({ storageId: v.id("_storage"), name: v.string() })) },
+  args: {
+    files: v.array(v.object({ storageId: v.id("_storage"), name: v.string() })),
+    gsPaper: v.optional(gsPaper),
+  },
   handler: async (ctx, args) => {
     const userId = await requireUser(ctx);
     if (args.files.length === 0) throw new ConvexError("Please upload your answer sheet.");
@@ -52,7 +56,7 @@ export const create = mutation({
       throw new ConvexError("We're still reading your last sheet. Wait a moment and try again.");
     }
 
-    const batchId = await ctx.db.insert("batches", { userId, status: "detecting", files, createdAt: Date.now() });
+    const batchId = await ctx.db.insert("batches", { userId, status: "detecting", files, gsPaper: args.gsPaper, createdAt: Date.now() });
     await ctx.scheduler.runAfter(0, internal.batchRunner.detect, { batchId });
     return batchId;
   },
@@ -153,6 +157,7 @@ export const startAnswers = internalMutation({
         mode: "single",
         batchId,
         questionNumber: a.questionNumber,
+        gsPaper: batch.gsPaper,
         status: "queued",
         stage: "uploading",
         providedQuestion: a.question || undefined,

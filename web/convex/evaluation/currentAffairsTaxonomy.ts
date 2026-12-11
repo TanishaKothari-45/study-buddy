@@ -252,8 +252,9 @@ export function findSubtopic(id: string) {
 }
 
 /** Compact listing for the planner prompt: one line per subtopic. */
-export function taxonomyForPrompt(): string {
+export function taxonomyForPrompt(paper?: Paper["id"] | null): string {
   return allSubtopics()
+    .filter((st) => !paper || st.paper === paper)
     .map((st) => `${st.id} | ${st.paper} > ${st.topic} > ${st.label} | angles: ${st.angles.join(", ")}`)
     .join("\n");
 }
