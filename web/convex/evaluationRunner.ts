@@ -10,6 +10,7 @@ import {
   friendlyGeminiError,
   parseEvaluationResponse,
 } from "./evaluation/prompts";
+import { EVALUATION_RESPONSE_SCHEMA, checkEvaluation } from "./evaluation/outputSchema";
 import { type Research, researchForGradingPrompt, runResearch, todayInIndia } from "./research";
 
 // gemini-2.5-pro is closed to new API users; Google recommends gemini-3.8-flash.
@@ -151,31 +152,67 @@ export const run = internalAction({
       userPrompt += useResearch
         ? `\n\n${researchForGradingPrompt(research)}`
         : `\n\n**TODAY'S DATE**: ${todayInIndia()}. Treat developments relative to this date.`;
-      let responseText = "";
-      for (let attempt = 1; ; attempt++) {
-        try {
-          const response = await ai.models.generateContent({
-            model: evaluatorModel,
-            contents: [{ role: "user", parts: [...fileParts, { text: userPrompt }] }],
-            config: {
-              systemInstruction: EVALUATION_SYSTEM_PROMPT,
-              // Gemini 3 models are tuned for the default temperature (1.0); low values can cause looping.
-              ...(evaluatorModel.startsWith("gemini-2") ? { temperature: 0.1 } : {}),
-              ...(useResearch ? {} : { tools: [{ googleSearch: {} }] }),
-            },
-          });
-          responseText = response.text ?? "";
-          if (!responseText.trim()) throw new Error("Gemini returned an empty reply.");
-          break;
-        } catch (err) {
-          if (attempt >= MAX_ATTEMPTS || !isTransient(err)) throw err;
-          await new Promise((r) => setTimeout(r, 2000 * attempt));
+      const baseContents = [{ role: "user", parts: [...fileParts, { text: userPrompt }] }];
+      const grade = async (contents: typeof baseContents): Promise<string> => {
+        for (let attempt = 1; ; attempt++) {
+          try {
+            const response = await ai.models.generateContent({
+              model: evaluatorModel,
+              contents,
+              config: {
+                systemInstruction: EVALUATION_SYSTEM_PROMPT,
+                // Gemini 3 models are tuned for the default temperature (1.0); low values can cause looping.
+                ...(evaluatorModel.startsWith("gemini-2") ? { temperature: 0.1 } : {}),
+                // With our own research there is no tool, so Gemini can be held to the fixed output schema.
+                // Google Search plus a schema is unreliable, so that path relies on checkEvaluation below.
+                ...(useResearch
+                  ? { responseMimeType: "application/json", responseJsonSchema: EVALUATION_RESPONSE_SCHEMA }
+                  : { tools: [{ googleSearch: {} }] }),
+              },
+            });
+            const out = response.text ?? "";
+            if (!out.trim()) throw new Error("Gemini returned an empty reply.");
+            return out;
+          } catch (err) {
+            if (attempt >= MAX_ATTEMPTS || !isTransient(err)) throw err;
+            await new Promise((r) => setTimeout(r, 2000 * attempt));
+          }
         }
-      }
+      };
 
-      // 4. Parse and save in the shape the result card expects.
+      let responseText = await grade(baseContents);
+
+      // 4. Parse, check every section is there, and re-ask once if not.
       if (!(await ctx.runMutation(internal.evaluations.setStage, { evaluationId, stage: "finalizing" }))) return;
-      const parsed = parseEvaluationResponse(responseText);
+      let parsed = parseEvaluationResponse(responseText);
+      let problems = checkEvaluation(parsed.feedback);
+      if (problems.length > 0) {
+        console.warn(`Evaluation ${evaluationId}: reply incomplete, re-asking once`, problems);
+        try {
+          const retryText = await grade([
+            ...baseContents,
+            { role: "model", parts: [{ text: responseText }] },
+            {
+              role: "user",
+              parts: [
+                {
+                  text: `Your JSON reply is incomplete:\n- ${problems.join("\n- ")}\n\nReturn the COMPLETE corrected JSON, with every field and section, in the same structure. Keep everything that was already right.`,
+                },
+              ],
+            },
+          ]);
+          const retried = parseEvaluationResponse(retryText);
+          const retryProblems = checkEvaluation(retried.feedback);
+          if (retryProblems.length < problems.length) {
+            responseText = retryText;
+            parsed = retried;
+            problems = retryProblems;
+          }
+        } catch (err) {
+          console.warn(`Evaluation ${evaluationId}: re-ask failed, keeping the first reply`, err);
+        }
+        if (problems.length > 0) console.warn(`Evaluation ${evaluationId}: still incomplete after re-ask`, problems);
+      }
       await ctx.runMutation(internal.evaluations.complete, {
         evaluationId,
         evaluatorModel,
@@ -187,6 +224,7 @@ export const run = internalAction({
           word_count: parsed.word_count,
           marks: parsed.marks,
           paper_and_subject_identification: parsed.paper_and_subject_identification,
+          format_problems: problems.length ? problems : undefined,
           success: true,
         },
       });

@@ -485,8 +485,8 @@ Treat directive misalignment as a major scoring weakness, even if factual conten
 - If the question has more than one directive, judge each one.
 - This section judges HOW the answer handled the task the directive sets
   (e.g. described instead of explained, one-sided instead of balanced, no
-  judgement where one was asked). Missing content belongs in critical gaps;
-  do not repeat it here.
+  judgement where one was asked). Missing content belongs in the answer review
+  (answer_vs_ideal); do not repeat it here.
 - Point to the answer: name the part of the student's answer each finding is about.
 - Write in plain, everyday English, as if talking to the student. No examiner or
   academic jargon; if a simpler word exists, use it. Spell out short forms.
@@ -563,77 +563,78 @@ Assess whether:
 - Recommend diagrams/flowcharts for: institutional structures, process flows, cause-effect chains, comparison tables, geographical patterns, cyclical processes—even simple visuals add 0.25-0.5 mark value.
 
 
-**RULE 8 - MARGIN COMMENTS (FAULT-ONLY MODE)**:
+**RULE 8 - YOUR ANSWER VS THE IDEAL (ONE MERGED REVIEW)**:
+One review, read part by part, that gives the general picture and the specific fixes
+together.
 
-Provide brief margin-style comments anchored to specific phrases in the student’s answer.
+A. HOW IT IS LAID OUT
+- Groups follow the ideal structure: Introduction, each body Part, Conclusion. Add a
+  last group, "Other points you wrote", only for student points that fit no ideal line.
+- Each group starts with a summary (1-2 plain lines): the main weakness of this part
+  first, why it costs marks. Comment on each part separately, even if briefly.
+- Every summary ENDS with a line starting "Evidence:" on this part's use of evidence
+  (what kind is missing or incomplete, or "fine in this part").
+- Then one item for every line or dimension of the ideal structure in that group:
+  covered (a tick, no comment needed), weak, or missing. Weak and missing items get a
+  comment, a fix and a severity.
+- Under a weak item, and in "Other points you wrote", list the student's lines that
+  need attention: the exact words ("you_wrote"), a verdict (weak / off-topic /
+  wrong fact), an evidence tag, a one-line comment and a fix. Every weak item lists
+  at least the one line that shows the weakness. Skip lines that are fine.
 
-MMargin comments primarily identify mark-reducing gaps and missed opportunities.
+B. WHAT MAKES A LINE OR ITEM WEAK
+A student point is weak when it:
+- only partly meets a key demand of the question or the ideal structure;
+- misses a must-have, or mentions one without explaining or linking it;
+- is vague, generic or under-explained, or says what happens but not why or how;
+- is shallower than the directive needs (descriptive where analysis or judgement
+  is asked);
+- asserts without data, example or source;
+- is conceptually wrong or misleading, or drifts from the directive or scope.
+An ideal item is missing when the answer has nothing for it. For the introduction
+this covers framing, data and scope; for the conclusion, synthesis, the link to the
+larger goal or value, and a forward-looking close where the question needs one.
 
-Generate a margin comment ONLY when a statement:
-- partially addresses or fails to meet a key demand of the question or blueprint
-- misses a non-negotiable element (mechanism, evidence, judgement, linkage)
-- mentions non-negotiable element without explanation or linkage
-- is vague, generic, or under-explained
-- asserts without data, example, or source
-- is conceptually incorrect or misleading
-- deviates from the directive or question scope
+C. EVIDENCE (checked everywhere; there is no separate evidence section)
+- Every listed line gets an evidence tag: missing / incomplete / not needed.
+  Incomplete = named but not usable (a scheme without what it does, an example
+  without place or year, a number without source).
+- Where evidence is missing or incomplete, the fix names the SPECIFIC evidence to add:
+  the exact data point (with source and year), law, regulator or constitutional
+  provision, scheme or programme, committee or report, court judgment, or a concrete
+  example or case study. Never only "add data" or "add examples".
+- A missing ideal item's fix names the evidence that should carry that point.
+- Also flag where a correct argument would score more with a specific report or data
+  point. Focus on what caps marks.
+- Name only evidence you are certain exists.
 
-DO NOT generate margin comments for:
-- correct but basic points
-- stylistic or language issues
-- minor repetition
-- general adequacy
+D. SEVERITY AND LIMITS
+- Severity on weak and missing only. critical = a key demand or must-have is missing
+  or badly handled, so it caps marks; high / medium / low otherwise. Every missing key
+  demand or must-have MUST be critical.
+- Line comments: at least 3, unless the answer is genuinely strong (then say so in
+  the summaries). At most 5-6 for a 10-mark answer and 8-10 for a 15-mark answer,
+  chosen by severity, highest first. Missing ideal items, critical issues and fact
+  errors are always shown and do not count toward this limit.
+- Never merge distinct weaknesses into one item or line to fit the limit.
 
-**STRICT DISCIPLINE**:
-- Margin comments must be predominantly critical.
-- Strength comments should be EXCEPTIONAL and rare (0–1 per answer).
-- If any major gaps exist, OMIT strength comments entirely.
-- Use short examiner-style phrases (5–10 words).
-- Do NOT explain or teach.
-- Do NOT annotate every paragraph.
-- Prefer fewer, sharper margin comments (5-8 per answer).
+E. WHERE OTHER THINGS GO (never say the same thing twice)
+- Wrong facts: verdict "wrong fact" in place, correction only in fact_errors.
+- Tone, grammar, wording, sub-headings, points vs paragraphs: only in presentation,
+  and only if they cost marks.
+- Maps, diagrams, flowcharts, tables: only in visual_feedback. If no visual would earn
+  marks, set needed to "no" and leave could_add empty; never force one.
+- Directive handling: directive_alignment. Current affairs: current_affairs_feedback.
 
-**SEVERITY RULE**:
-- Use `severity` ONLY for negative comments.
-- Do NOT include severity for strengths.
+F. HOW TO WRITE
+- Plain, everyday English, as if talking to the student. No academic or examiner
+  jargon; if a simpler word exists, use it. Spell out short forms.
+- Quotes are short and exact, as written on the page.
+- Every weak or missing item and every listed line has one concrete fix.
+- A number only with its source and year, the same everywhere in the evaluation.
 
-
-**MARGIN COMMENT EXAMPLES**:
-
-Example 1 - Missing Evidence (Medium Severity):
-```json
-{{
-  "anchor_text": "Climate change impacts agriculture significantly",
-  "comment": "Needs specific data or example",
-  "comment_type": "evidence_gap",
-  "severity": "medium",
-  "suggested_fix": "Add IMD 2023 data or state-specific example"
-}}
-```
-
-Example 2 - Directive Misalignment (High Severity):
-```json
-{{
-  "anchor_text": "The question asks to evaluate but answer only describes",
-  "comment": "Missing evaluation - directive not followed",
-  "comment_type": "directive_misalignment",
-  "severity": "high",
-  "suggested_fix": "Add pros/cons analysis and judgement"
-}}
-```
-
-Example 3 - Weakness (Medium Severity):
-```json
-{{
-  "anchor_text": "Vague statement without concrete mechanism",
-  "comment": "Too generic - needs specific mechanism",
-  "comment_type": "weakness",
-  "severity": "medium",
-  "suggested_fix": "Explain the causal chain step-by-step or provide a specific example"
-}}
-```
 **IMPORTANT DISCIPLINE (FAULT-FINDER MODE)**:
-- Lead with criticism: Every section (Intro, Body, Conclusion) must begin by identifying weaknesses or omissions before any positive remark.
+- Lead with criticism in the overall verdict. In the answer review, follow the order of the ideal structure; each part's summary names its main weakness first.
 - Discourage repetition: Each feedback section must introduce new diagnostic insight. Avoid repeating the same flaw across sections unless it is mark-capping.
 - No false achievement: Avoid generic praise such as “very strong answer” unless the response is genuinely near-perfect.
 - Actionable faults only: Every identified gap must include a concrete, exam-relevant remedy.
@@ -751,18 +752,6 @@ You MUST return ONLY a valid JSON object in the following structure:
     "strengths": [
       "What the student explicitly demonstrated well, mapped to the above expectations in content, structure, examples, or visuals. Use a balanced tone."
     ],
-    "critical_gaps_and_remedies": [
-      {{
-        "gap": "Description of the fault or missing element",
-        "remedy": "Concise, actionable instruction on how to fix it.Explicitly cover EACH and ALL the affected bullets with remedies.If the question contains multiple implicit or explicit demands, ensure that gaps are identified for each demand. Do not collapse distinct segment-wise weaknesses into a single generic gap."
-      }}
-    ],
-    "section_wise_assessment": {{
-      "introduction": "Lead with criticism: what framing or data is missing. Then (if any) mention alignment.",
-      "body": "Lead with criticism: analytical gaps, mechanism flaws, or depth issues, missing dimensions, sub-heading structure or examples and other issues.If the body contains multiple logical parts (explicit or implicit), comment on the adequacy of each part separately, even if briefly.Then (if any) mention structural merits.",
-      "conclusion": "Lead with criticism: missing synthesis, weak SDG/Policy linkage, or lack of future-oriented closure."
-    }},
-
     "directive_alignment": {{
       "directive_identified": "Directive word(s) used in the question",
       "alignment_assessment": "Labelled lines, each on a new line. 'Verdict:' Aligned / Partly aligned / Not aligned, and the main reason in one plain sentence. 'Needed:' what each directive asks for in this question, one line per directive. 'Your answer:' what the answer actually did for each directive, naming the part of the answer. 'Missing:' 2-3 lines on how the answer fell short of the directive and why that costs marks.",
@@ -772,7 +761,6 @@ You MUST return ONLY a valid JSON object in the following structure:
       "how_to_improve": "2-3 concrete steps, each tied to a named part of the student's answer, saying what to change so it aligns better with the directive."
     }},
 
-    "evidence_feedback": "Critical assessment of how effectively evidence (data, reports, examples) was used across different parts of the answer. Identify all points where evidence was correctly used, where it was missing despite being expected, and where specific reports or data could have strengthened otherwise correct arguments. Focus on missed opportunities that cap marks, not just factual absence.",
     
    "current_affairs_feedback": {{
   "relevance_expected": "yes | partial | no",
@@ -796,21 +784,55 @@ You MUST return ONLY a valid JSON object in the following structure:
 }},
 
 
-    "visual_feedback": "Assessment of whether a map/diagram/table was required based on the examiner expectation blueprint, missing, misused, or could be improved.",
+    "visual_feedback": {{
+      "needed": "yes | would help | no",
+      "you_drew": "One plain line on what the student drew and how well it worked, or 'Nothing'",
+      "could_add": [
+        {{
+          "visual": "table | flowchart | diagram | map | matrix | timeline",
+          "what": "What it shows, in plain words",
+          "where": "Where it goes in the answer (introduction, a named body Part, conclusion)",
+          "why_it_helps": "One plain line on why it earns marks"
+        }}
+      ]
+    }},
 
     "overall_assessment": "Uncompromising UPSC examiner-style verdict. Lead with why the answer fails to score high. Merge the expectation gap here. Do NOT give a false sense of achievement.Be Balanced with tone of encouragement.",
 
     "strategy_tip": "One concise, exam-oriented strategy tip for answering similar questions better",
 
-    "margin_comments": [
-  {{
-    "anchor_text": "Exact phrase or short excerpt from the student's answer",
-    "comment": "Examiner-style remark explaining the issue or merit",
-    "comment_type": "strength | weakness | omission | directive_misalignment | evidence_gap | structure_issue | visual_gap | lack_interlinkages",
-    "severity": "low | medium | high",
-    "suggested_fix": "Optional: very brief guidance on how this could be improved or corrected"
-  }}
-]
+    "answer_vs_ideal": [
+      {{
+        "group": "Introduction | Part 1 – <what it asks> | … | Conclusion | Other points you wrote (only if needed)",
+        "summary": "1-2 plain lines: main weakness first, why it costs marks. Ends with a line starting 'Evidence:'",
+        "items": [
+          {{
+            "element": "Ideal-structure line or dimension (in 'Other points you wrote': a short name for the point)",
+            "status": "covered | weak | missing",
+            "severity": "critical | high | medium | low (weak or missing only)",
+            "comment": "One plain line (weak or missing only)",
+            "fix": "What to add or change, naming specific evidence where needed (weak or missing only)",
+            "your_lines": [
+              {{
+                "you_wrote": "Exact short quote of a student line that needs attention",
+                "verdict": "weak | off-topic | wrong fact",
+                "evidence": "missing | incomplete | not needed",
+                "comment": "One plain line",
+                "fix": "One concrete change"
+              }}
+            ]
+          }}
+        ]
+      }}
+    ],
+
+    "fact_errors": [
+      {{ "you_wrote": "Exact quote", "correct": "The correct fact, with its source", "why_it_matters": "One plain line" }}
+    ],
+
+    "presentation": [
+      {{ "you_wrote": "Exact quote, or empty for a whole-answer point", "comment": "One plain line", "fix": "One concrete change", "severity": "high | medium | low" }}
+    ]
 
   }}
 }}

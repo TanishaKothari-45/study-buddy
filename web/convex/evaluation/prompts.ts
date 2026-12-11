@@ -30,6 +30,9 @@ export type EvaluationFeedback = {
   overall_assessment: string;
   current_affairs_feedback: unknown;
   margin_comments: MarginComment[];
+  answer_vs_ideal: unknown[];
+  fact_errors: unknown[];
+  presentation: unknown[];
 };
 
 export type ParsedEvaluation = {
@@ -176,6 +179,9 @@ export function parseEvaluationResponse(responseText: string): ParsedEvaluation 
     overall_assessment: fb.overall_assessment ?? "",
     current_affairs_feedback: fb.current_affairs_feedback ?? null,
     margin_comments: fb.margin_comments ?? [],
+    answer_vs_ideal: Array.isArray(fb.answer_vs_ideal) ? fb.answer_vs_ideal : [],
+    fact_errors: Array.isArray(fb.fact_errors) ? fb.fact_errors : [],
+    presentation: Array.isArray(fb.presentation) ? fb.presentation : [],
   };
 
   return {

@@ -5,6 +5,12 @@ import { AnimatePresence, motion } from "framer-motion";
 import {
     AlertTriangle,
     BookOpenCheck,
+    CheckCircle2,
+    CircleAlert,
+    CircleX,
+    ImageIcon,
+    PenLine,
+    ListChecks,
     ChevronDown,
     Compass,
     Lightbulb,
@@ -183,6 +189,174 @@ const SEVERITY_STYLE: Record<string, { label: string; bar: string; badge: string
     low: { label: "Low", bar: "bg-ev-info", badge: "bg-ev-info/10 text-ev-info" },
 };
 
+
+/* ── "Your answer vs the ideal": the merged review ─────────────── */
+
+const STATUS_STYLE: Record<string, { icon: typeof Target; color: string; label: string }> = {
+    covered: { icon: CheckCircle2, color: "text-ev-success", label: "Covered" },
+    weak: { icon: CircleAlert, color: "text-ev-warning", label: "Weak" },
+    missing: { icon: CircleX, color: "text-ev-danger", label: "Missing" },
+};
+
+function SeverityTag({ severity }: { severity?: string }) {
+    if (!severity) return null;
+    if (severity === "critical") {
+        return <span className="rounded-full bg-ev-danger px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-white">Critical</span>;
+    }
+    const style = SEVERITY_STYLE[severity];
+    if (!style) return null;
+    return <span className={cn("rounded-full px-2 py-0.5 text-[11px] font-semibold", style.badge)}>{style.label}</span>;
+}
+
+const VERDICT_STYLE: Record<string, string> = {
+    weak: "bg-ev-warning/10 text-ev-warning",
+    "off-topic": "bg-ev-subtle text-ev-muted",
+    "wrong fact": "bg-ev-danger/10 text-ev-danger",
+};
+
+function YourLine({ line }: { line: AnyRecord }) {
+    const evidence = asText(line.evidence);
+    return (
+        <div className="space-y-1 rounded-lg bg-ev-subtle p-3 text-sm">
+            <div className="flex flex-wrap items-center gap-1.5">
+                {asText(line.verdict) && (
+                    <span className={cn("rounded-full px-2 py-0.5 text-[11px] font-semibold capitalize", VERDICT_STYLE[line.verdict] ?? "bg-ev-subtle text-ev-muted")}>
+                        {line.verdict}
+                    </span>
+                )}
+                {evidence && evidence !== "not needed" && (
+                    <span className="rounded-full bg-ev-info/10 px-2 py-0.5 text-[11px] font-semibold text-ev-info">Evidence {evidence}</span>
+                )}
+            </div>
+            {asText(line.you_wrote) && (
+                <p className="text-ev-muted">
+                    <span className="font-medium">You wrote: </span>
+                    <span className="italic">“{line.you_wrote}”</span>
+                </p>
+            )}
+            {asText(line.comment) && <p className="text-ev-text/90">{line.comment}</p>}
+            {asText(line.fix) && (
+                <p className="text-ev-text/90">
+                    <span className="font-semibold text-ev-success">Fix: </span>
+                    {line.fix}
+                </p>
+            )}
+        </div>
+    );
+}
+
+function ReviewItem({ it }: { it: AnyRecord }) {
+    const st = STATUS_STYLE[String(it.status)] ?? STATUS_STYLE.weak;
+    const Icon = st.icon;
+    const covered = it.status === "covered";
+    const lines = asArray<AnyRecord>(it.your_lines);
+    return (
+        <div className={cn("flex gap-3", covered ? "py-2" : "py-3")}>
+            <Icon className={cn("mt-0.5 h-5 w-5 shrink-0", st.color)} aria-label={st.label} />
+            <div className="min-w-0 flex-1 space-y-1.5">
+                <div className="flex flex-wrap items-center gap-2">
+                    <p className={cn("font-semibold", covered ? "text-ev-muted" : "text-ev-text")}>{asText(it.element) || st.label}</p>
+                    {!covered && <SeverityTag severity={asText(it.severity)} />}
+                </div>
+                {!covered && asText(it.comment) && <p className="text-sm text-ev-text/90">{it.comment}</p>}
+                {!covered && asText(it.fix) && (
+                    <p className="text-sm text-ev-text/90">
+                        <span className="font-semibold text-ev-success">Fix: </span>
+                        {it.fix}
+                    </p>
+                )}
+                {lines.length > 0 && (
+                    <div className="space-y-2 pt-1">
+                        {lines.map((l, i) => (
+                            <YourLine key={i} line={l} />
+                        ))}
+                    </div>
+                )}
+            </div>
+        </div>
+    );
+}
+
+function GroupSummary({ text }: { text: string }) {
+    const lines = text.split("\n").map((l) => l.trim()).filter(Boolean);
+    return (
+        <div className="mt-1 space-y-1 text-sm text-ev-muted">
+            {lines.map((l, i) => {
+                const m = l.match(/^(Evidence)\s*:\s*(.*)$/i);
+                return m ? (
+                    <p key={i}>
+                        <span className="font-semibold text-ev-text">Evidence:</span> {m[2]}
+                    </p>
+                ) : (
+                    <p key={i}>{l}</p>
+                );
+            })}
+        </div>
+    );
+}
+
+function AnswerVsIdeal({ groups }: { groups: AnyRecord[] }) {
+    return (
+        <div className="space-y-6">
+            {groups.map((g, gi) => (
+                <div key={gi}>
+                    <h4 className="text-sm font-semibold italic text-ev-text">{asText(g.group) || `Part ${gi + 1}`}</h4>
+                    {asText(g.summary) && <GroupSummary text={g.summary} />}
+                    <div className="mt-1 divide-y divide-ev-border">
+                        {asArray<AnyRecord>(g.items).map((it, i) => (
+                            <ReviewItem key={i} it={it} />
+                        ))}
+                    </div>
+                </div>
+            ))}
+        </div>
+    );
+}
+
+function VisualFeedback({ value }: { value: unknown }) {
+    if (typeof value === "string") return <p className="whitespace-pre-line text-ev-text/90">{value}</p>;
+    const v = (value ?? {}) as AnyRecord;
+    const adds = asArray<AnyRecord>(v.could_add);
+    return (
+        <div className="space-y-2 text-sm text-ev-text/90">
+            {asText(v.needed) && (
+                <p>
+                    <span className="font-semibold text-ev-text">Needed:</span> <span className="capitalize">{v.needed}</span>
+                </p>
+            )}
+            {asText(v.you_drew) && (
+                <p>
+                    <span className="font-semibold text-ev-text">You drew:</span> {v.you_drew}
+                </p>
+            )}
+            {adds.map((a, i) => (
+                <div key={i} className="rounded-lg bg-ev-subtle p-3">
+                    <p>
+                        <span className="font-semibold text-ev-text">Could add:</span> a <span className="font-medium">{asText(a.visual)}</span> of {asText(a.what)}
+                        {asText(a.where) && <>, in {a.where}</>}.
+                    </p>
+                    {asText(a.why_it_helps) && (
+                        <p className="mt-1 text-ev-muted">
+                            <span className="font-semibold">Why it helps:</span> {a.why_it_helps}
+                        </p>
+                    )}
+                </div>
+            ))}
+        </div>
+    );
+}
+
+const SEVERITY_RANK: Record<string, number> = { critical: 0, high: 1, medium: 2, low: 3 };
+
+/** The few fixes that matter most: critical first, then high. */
+function topFixes(groups: AnyRecord[], n = 3): AnyRecord[] {
+    return groups
+        .flatMap((g) => asArray<AnyRecord>(g.items))
+        .filter((it) => it.status !== "covered" && asText(it.fix) && (it.severity === "critical" || it.severity === "high"))
+        .sort((a, b) => (SEVERITY_RANK[a.severity] ?? 9) - (SEVERITY_RANK[b.severity] ?? 9))
+        .slice(0, n);
+}
+
 /* ── The report ───────────────────────────────────────────────── */
 
 export function EvaluationReport({ result }: { result: AnyRecord }) {
@@ -201,6 +375,17 @@ export function EvaluationReport({ result }: { result: AnyRecord }) {
     const secondary = Array.isArray(id.secondary_domain) ? id.secondary_domain : id.secondary_domain ? [id.secondary_domain] : [];
     const [severityFilter, setSeverityFilter] = useState<"all" | "high" | "medium" | "low">("all");
     const shownMargin = severityFilter === "all" ? margin : margin.filter((m) => m.severity === severityFilter);
+
+    // New evaluations have one merged review; older ones keep the old sections.
+    const review = asArray<AnyRecord>(fb.answer_vs_ideal);
+    const merged = review.length > 0;
+    const reviewItems = review.flatMap((g) => asArray<AnyRecord>(g.items));
+    const criticalCount = reviewItems.filter((it) => it.status !== "covered" && it.severity === "critical").length;
+    const missingCount = reviewItems.filter((it) => it.status === "missing").length;
+    const weakCount = reviewItems.filter((it) => it.status === "weak").length;
+    const fixes = merged ? topFixes(review) : [];
+    const factErrors = asArray<AnyRecord>(fb.fact_errors);
+    const presentation = asArray<AnyRecord>(fb.presentation);
 
     return (
         <motion.div
@@ -225,9 +410,19 @@ export function EvaluationReport({ result }: { result: AnyRecord }) {
                     </h2>
                 </div>
                 <div className="grid grid-cols-3 gap-2 border-t border-ev-border p-3 sm:gap-3 sm:p-4">
-                    <Stat value={strengths.length} label="Strengths" tone="success" />
-                    <Stat value={gaps.length} label="Critical gaps" tone="danger" />
-                    <Stat value={highCount} label="High-severity notes" tone="warning" />
+                    {merged ? (
+                        <>
+                            <Stat value={criticalCount} label="Critical" tone="danger" />
+                            <Stat value={missingCount} label="Missing" tone="danger" />
+                            <Stat value={weakCount} label="Weak" tone="warning" />
+                        </>
+                    ) : (
+                        <>
+                            <Stat value={strengths.length} label="Strengths" tone="success" />
+                            <Stat value={gaps.length} label="Critical gaps" tone="danger" />
+                            <Stat value={highCount} label="High-severity notes" tone="warning" />
+                        </>
+                    )}
                 </div>
             </motion.div>
 
@@ -267,9 +462,25 @@ export function EvaluationReport({ result }: { result: AnyRecord }) {
                 </div>
                 <div className="rounded-2xl border border-ev-border bg-ev-surface p-4 shadow-sm sm:p-5">
                     <p className="mb-3 flex items-center gap-2 text-sm font-semibold text-ev-text">
-                        <AlertTriangle className="h-4 w-4 text-ev-danger" /> Critical gaps and fixes
+                        <AlertTriangle className="h-4 w-4 text-ev-danger" /> {merged ? "Top fixes" : "Critical gaps and fixes"}
                     </p>
-                    {gaps.length ? (
+                    {merged ? (
+                        fixes.length ? (
+                            <ol className="space-y-3">
+                                {fixes.map((it, i) => (
+                                    <li key={i} className="rounded-lg bg-ev-subtle p-3 text-sm">
+                                        <div className="mb-1 flex flex-wrap items-center gap-2">
+                                            <span className="font-semibold text-ev-text">{asText(it.element)}</span>
+                                            <SeverityTag severity={asText(it.severity)} />
+                                        </div>
+                                        <p className="text-ev-text/90">{it.fix}</p>
+                                    </li>
+                                ))}
+                            </ol>
+                        ) : (
+                            <p className="text-sm italic text-ev-muted">No critical or high-priority fixes.</p>
+                        )
+                    ) : gaps.length ? (
                         <div className="space-y-3">
                             {gaps.map((g, i) => (
                                 <div key={i} className="rounded-lg bg-ev-subtle p-3">
@@ -288,6 +499,65 @@ export function EvaluationReport({ result }: { result: AnyRecord }) {
                     )}
                 </div>
             </motion.div>
+
+            {/* Merged review */}
+            {merged && (
+                <Section icon={ListChecks} title="Your answer vs the ideal" subtitle="Part by part: what you covered, what was weak or missing, and the fix" count={reviewItems.length}>
+                    <AnswerVsIdeal groups={review} />
+                </Section>
+            )}
+
+            {merged && factErrors.length > 0 && (
+                <Section icon={CircleX} title="Fact check" subtitle="Facts to correct" count={factErrors.length}>
+                    <div className="divide-y divide-ev-border">
+                        {factErrors.map((f, i) => (
+                            <div key={i} className="space-y-1.5 py-3 text-sm">
+                                {asText(f.you_wrote) && (
+                                    <p className="text-ev-muted">
+                                        <span className="font-medium">You wrote: </span>
+                                        <span className="italic">“{f.you_wrote}”</span>
+                                    </p>
+                                )}
+                                {asText(f.correct) && (
+                                    <p className="text-ev-text/90">
+                                        <span className="font-semibold text-ev-success">Correct: </span>
+                                        {f.correct}
+                                    </p>
+                                )}
+                                {asText(f.why_it_matters) && <p className="text-ev-muted">{f.why_it_matters}</p>}
+                            </div>
+                        ))}
+                    </div>
+                </Section>
+            )}
+
+            {merged && presentation.length > 0 && (
+                <Section icon={PenLine} title="Presentation" subtitle="Tone, wording and layout" count={presentation.length} defaultOpen={false}>
+                    <div className="divide-y divide-ev-border">
+                        {presentation.map((pItem, i) => (
+                            <div key={i} className="space-y-1.5 py-3 text-sm">
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <SeverityTag severity={asText(pItem.severity)} />
+                                    {asText(pItem.you_wrote) && <span className="italic text-ev-muted">“{pItem.you_wrote}”</span>}
+                                </div>
+                                {asText(pItem.comment) && <p className="text-ev-text/90">{pItem.comment}</p>}
+                                {asText(pItem.fix) && (
+                                    <p className="text-ev-text/90">
+                                        <span className="font-semibold text-ev-success">Fix: </span>
+                                        {pItem.fix}
+                                    </p>
+                                )}
+                            </div>
+                        ))}
+                    </div>
+                </Section>
+            )}
+
+            {merged && fb.visual_feedback && (
+                <Section icon={ImageIcon} title="Maps and diagrams" subtitle="Would a visual earn marks here?">
+                    <VisualFeedback value={fb.visual_feedback} />
+                </Section>
+            )}
 
             {/* Margin comments */}
             {margin.length > 0 && (
