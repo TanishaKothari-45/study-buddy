@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { AnimatePresence, motion } from "framer-motion";
+import { motion } from "framer-motion";
 import { FileSearch, Lightbulb, Newspaper, PenLine, ScanText, Upload } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { examTips } from "@/lib/examTips";
@@ -49,31 +49,35 @@ function TipCarousel({ paper }: { paper?: string | null }) {
         return () => clearInterval(t);
     }, [tips.length]);
     return (
-        <div className="mt-5 rounded-xl bg-ev-plum/10 p-3.5">
-            <p className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-ev-plum">
-                <Lightbulb className="h-3.5 w-3.5" /> While you wait
-            </p>
-            <div className="relative min-h-[3.75rem]">
-                <AnimatePresence mode="wait" initial={false}>
-                    <motion.p
-                        key={i}
-                        initial={{ opacity: 0, y: 6 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, y: -4 }}
-                        transition={{ duration: 0.3 }}
-                        className="text-sm leading-relaxed text-ev-text"
-                    >
-                        {tips[i]}
-                    </motion.p>
-                </AnimatePresence>
+        <div className="mt-5 max-w-2xl rounded-xl bg-ev-plum/10 px-3.5 py-3">
+            <div className="flex items-center justify-between gap-3">
+                <p className="flex items-center gap-1.5 text-xs font-semibold text-ev-plum">
+                    <Lightbulb className="h-3.5 w-3.5" /> While you wait
+                </p>
+                <button
+                    type="button"
+                    onClick={() => setI((n) => (n + 1) % tips.length)}
+                    className="-my-2 -mr-2 min-h-[40px] rounded-md px-2 text-xs font-semibold text-ev-plum hover:underline"
+                >
+                    Next tip
+                </button>
             </div>
-            <button
-                type="button"
-                onClick={() => setI((n) => (n + 1) % tips.length)}
-                className="-mb-1 -ml-1 mt-1 min-h-[36px] rounded-md px-1 text-xs font-semibold text-ev-plum hover:underline"
-            >
-                Next tip
-            </button>
+            {/* Every tip sits in the same grid cell, so the card is as tall as the
+                longest tip and doesn't jump when the tip changes. */}
+            <div className="mt-1 grid">
+                {tips.map((t, k) => (
+                    <p
+                        key={k}
+                        aria-hidden={k !== i}
+                        className={cn(
+                            "col-start-1 row-start-1 text-sm italic leading-relaxed text-ev-text transition-[opacity,transform] duration-300 motion-reduce:transition-none",
+                            k === i ? "translate-y-0 opacity-100" : "pointer-events-none translate-y-1.5 opacity-0",
+                        )}
+                    >
+                        {t}
+                    </p>
+                ))}
+            </div>
         </div>
     );
 }
