@@ -1,15 +1,15 @@
 "use client";
 
 import { Suspense, useCallback, useState } from "react";
-import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AnimatePresence, MotionConfig, motion } from "framer-motion";
 import { useMutation, useQuery } from "convex/react";
 import { ConvexError } from "convex/values";
-import { AlertCircle, ArrowLeft, CheckCircle2, Clock, History, Loader2, Plus, Sparkles, XCircle } from "lucide-react";
+import { AlertCircle, ArrowLeft, Loader2, Plus, Sparkles, XCircle } from "lucide-react";
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
 import { AnswerDropzone } from "@/components/evaluate/AnswerDropzone";
+import { RecentAnswers } from "@/components/answers/RecentAnswers";
 import { BatchView } from "@/components/evaluate/BatchView";
 import { EvaluationProgress, type EvaluationStage } from "@/components/evaluate/EvaluationProgress";
 import { EvaluationReport } from "@/components/evaluate/EvaluationReport";
@@ -23,14 +23,6 @@ function errorMessage(err: unknown): string {
     if (err instanceof ConvexError) return typeof err.data === "string" ? err.data : "Something went wrong.";
     if (err instanceof Error) return err.message;
     return "Something went wrong.";
-}
-
-function timeAgo(ts: number) {
-    const s = Math.floor((Date.now() - ts) / 1000);
-    if (s < 60) return "just now";
-    if (s < 3600) return `${Math.floor(s / 60)} min ago`;
-    if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
-    return new Date(ts).toLocaleDateString();
 }
 
 function EvaluatePageInner() {
@@ -161,60 +153,6 @@ function EvaluatePageInner() {
                 )}
             </motion.header>
 
-            {/* Recent evaluations: a compact strip so the feedback below gets the full width */}
-            {history && history.length > 0 && !running && (
-                <motion.div
-                    initial={{ opacity: 0, y: 8 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    className="mb-6"
-                >
-                    <div className="mb-2 flex items-center justify-between">
-                        <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-ev-muted">
-                            <History className="h-3.5 w-3.5" /> Recent
-                        </p>
-                        <Link href="/answers" className="text-xs font-semibold text-ev-accent hover:underline">
-                            See all
-                        </Link>
-                    </div>
-                    <div className="-mx-4 flex snap-x gap-2 overflow-x-auto px-4 pb-1 md:mx-0 md:px-0">
-                        {history.map((h) => {
-                            const active = h._id === evaluationId;
-                            const Icon =
-                                h.status === "completed" ? CheckCircle2 : h.status === "failed" || h.status === "cancelled" ? XCircle : Clock;
-                            return (
-                                <button
-                                    key={h._id}
-                                    type="button"
-                                    onClick={() => setEvaluationId(h._id)}
-                                    className={cn(
-                                        "flex w-60 shrink-0 snap-start items-start gap-2.5 rounded-xl border px-3 py-2.5 text-left transition-colors",
-                                        active
-                                            ? "border-ev-accent/40 bg-ev-accent/10"
-                                            : "border-ev-border bg-ev-surface hover:border-ev-accent/30",
-                                    )}
-                                >
-                                    <Icon
-                                        className={cn(
-                                            "mt-0.5 h-4 w-4 shrink-0",
-                                            h.status === "completed" && "text-ev-success",
-                                            (h.status === "failed" || h.status === "cancelled") && "text-ev-muted/60",
-                                            (h.status === "queued" || h.status === "processing") && "animate-pulse text-ev-accent",
-                                        )}
-                                    />
-                                    <span className="min-w-0">
-                                        <span className={cn("line-clamp-2 text-sm", active ? "font-medium text-ev-text" : "text-ev-text/90")}>
-                                            {h.questionNumber ? `Q${h.questionNumber} · ` : ""}
-                                            {h.question || "Untitled answer"}
-                                        </span>
-                                        <span className="text-xs text-ev-muted">{timeAgo(h.createdAt)}</span>
-                                    </span>
-                                </button>
-                            );
-                        })}
-                    </div>
-                </motion.div>
-            )}
-
             <div className="space-y-6">
                 {/* Top: upload (hidden while an evaluation is open; "New evaluation" brings it back) */}
                 <section className={cn((uploading || evaluationId || batchId) && "hidden")}>
@@ -289,7 +227,7 @@ function EvaluatePageInner() {
                                         disabled={running}
                                         onClick={() => setGsPaper(p)}
                                         className={cn(
-                                            "h-10 rounded-lg border text-sm font-medium transition-colors",
+                                            "ev-chip h-10 rounded-lg border text-sm font-medium",
                                             gsPaper === p
                                                 ? "border-ev-accent bg-ev-accent/10 text-ev-accent"
                                                 : "border-ev-border text-ev-muted hover:text-ev-text",
@@ -319,7 +257,7 @@ function EvaluatePageInner() {
                                         disabled={running}
                                         onClick={() => setMarks(m)}
                                         className={cn(
-                                            "h-10 rounded-lg border text-sm font-medium transition-colors",
+                                            "ev-chip h-10 rounded-lg border text-sm font-medium",
                                             marks === m
                                                 ? "border-ev-accent bg-ev-accent/10 text-ev-accent"
                                                 : "border-ev-border text-ev-muted hover:text-ev-text",
@@ -370,37 +308,21 @@ function EvaluatePageInner() {
                         <motion.button
                             type="submit"
                             disabled={running || files.length === 0 || !gsPaper || !marks}
-                            whileTap={{ scale: 0.98 }}
-                            className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-ev-accent text-sm font-semibold text-white shadow-sm transition-colors hover:bg-ev-accent-hover disabled:cursor-not-allowed disabled:opacity-50"
+                            whileTap={{ scale: 0.97 }}
+                            data-ready={!running && files.length > 0 && !!gsPaper && !!marks}
+                            className="ev-cta flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-ev-accent text-sm font-semibold text-white shadow-sm transition-colors hover:bg-ev-accent-hover disabled:cursor-not-allowed disabled:opacity-50"
                         >
-                            <AnimatePresence mode="wait" initial={false}>
-                                {running ? (
-                                    <motion.span
-                                        key="running"
-                                        initial={{ opacity: 0, y: 10 }}
-                                        animate={{ opacity: 1, y: 0 }}
-                                        exit={{ opacity: 0, y: -10 }}
-                                        transition={{ duration: 0.18 }}
-                                        className="flex items-center gap-2"
-                                    >
-                                        <Loader2 className="h-4 w-4 animate-spin" /> Evaluating…
-                                    </motion.span>
-                                ) : (
-                                    <motion.span
-                                        key="idle"
-                                        initial={{ opacity: 0, y: 10 }}
-                                        animate={{ opacity: 1, y: 0 }}
-                                        exit={{ opacity: 0, y: -10 }}
-                                        transition={{ duration: 0.18 }}
-                                    >
-                                        {files.length > 0 && (!gsPaper || !marks)
-                                            ? "Pick the GS paper and marks"
-                                            : mode === "batch"
-                                              ? "Evaluate all answers"
-                                              : "Evaluate answer"}
-                                    </motion.span>
-                                )}
-                            </AnimatePresence>
+                            {running ? (
+                                <>
+                                    <Loader2 className="h-4 w-4 animate-spin" /> Evaluating…
+                                </>
+                            ) : files.length > 0 && (!gsPaper || !marks) ? (
+                                "Pick the GS paper and marks"
+                            ) : mode === "batch" ? (
+                                "Evaluate all answers"
+                            ) : (
+                                "Evaluate answer"
+                            )}
                         </motion.button>
                         {files.length > 0 && !running && (
                             <p className="mt-2 text-center text-xs text-ev-muted sm:hidden">
@@ -411,6 +333,8 @@ function EvaluatePageInner() {
                         </div>
                     </motion.form>
 
+                    {/* Your 5 latest answers, under the upload form; the rest live in My answers */}
+                    {history && history.length > 0 && <RecentAnswers answers={history} />}
                 </section>
 
                 {/* Bottom: progress / report, full width */}
