@@ -609,6 +609,7 @@ const MODEL_VARIANTS: ModelVariant[] = [
   { key: "extract_sonnet", label: "Haiku copies passages, Sonnet writes findings (7)", model: "claude-haiku-5-5", maxQueries: 7, writerModel: "claude-sonnet-5-5" },
   { key: "extract_haiku", label: "Haiku copies passages, Haiku writes findings (7)", model: "claude-haiku-5-5", maxQueries: 7, writerModel: "claude-haiku-5-5" },
   { key: "haiku4", label: "Haiku 5.5, 4 searches", model: "claude-haiku-5-5", maxQueries: 4 },
+  { key: "sonnet4", label: "Sonnet 5.5, 4 searches", model: "claude-sonnet-5-5", maxQueries: 4 },
 ];
 
 const mustUse = (r: Research | null) => r?.findings?.filter((f) => f.priority === "must-use").length ?? 0;
@@ -682,8 +683,10 @@ async function compareModelsBlind(apiKey: string, context: string, runs: ModelRu
 }
 
 export const compareSearchModels = internalAction({
-  args: { count: v.optional(v.number()), skip: v.optional(v.number()) },
-  handler: async (ctx, { count, skip }) => {
+  args: { count: v.optional(v.number()), skip: v.optional(v.number()), arms: v.optional(v.array(v.string())) },
+  handler: async (ctx, { count, skip, arms }) => {
+    const VARIANTS = arms?.length ? MODEL_VARIANTS.filter((m) => arms.includes(m.key)) : MODEL_VARIANTS.filter((m) => m.key !== "sonnet4");
+    if (VARIANTS.length === 0) throw new Error(`No arms match. Use: ${MODEL_VARIANTS.map((m) => m.key).join(", ")}`);
     const apiKey = cleanKey(process.env.ANTHROPIC_API_KEY);
     if (!apiKey) throw new Error("ANTHROPIC_API_KEY must be set.");
     const n = count ?? 5;
@@ -707,7 +710,7 @@ export const compareSearchModels = internalAction({
     const results = await Promise.all(
       items.map(async (item) => {
         const runs: ModelRun[] = await Promise.all(
-          MODEL_VARIANTS.map(async (variant) => {
+          VARIANTS.map(async (variant) => {
             const started = Date.now();
             try {
               const research = await runResearch({
@@ -781,7 +784,7 @@ export const compareSearchModels = internalAction({
         totals.set(r.variant.key, t);
       }
       if (review) {
-        const bestLabel = MODEL_VARIANTS.find((m) => m.key === review.best)?.label ?? "tie";
+        const bestLabel = VARIANTS.find((m) => m.key === review.best)?.label ?? "tie";
         lines.push("", `**Reviewer:** ${review.summary}`, "", `Best set: ${bestLabel}`, "");
         for (const r of runs) {
           const problems = review.byKey.get(r.variant.key)?.problems ?? [];
@@ -794,7 +797,7 @@ export const compareSearchModels = internalAction({
     }
 
     const k = items.length;
-    const summary = MODEL_VARIANTS.map((m) => {
+    const summary = VARIANTS.map((m) => {
       const t = totals.get(m.key)!;
       return {
         variant: m.label,

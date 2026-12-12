@@ -552,42 +552,88 @@ ${planForSearch}`,
   let containerId: string | undefined;
 
   if (opts.geminiSearch) {
+    // One Gemini call per angle, all at once, so every planned angle gets searched.
     const gModel = opts.geminiSearch.model ?? "gemini-3.8-flash";
     const ai = new GoogleGenAI({ apiKey: opts.geminiSearch.apiKey, httpOptions: { timeout: 300_000 } });
-    const res = await ai.models.generateContent({
-      model: gModel,
-      contents: [{ role: "user", parts: [{ text: messages[0].content as string }] }],
-      config: {
-        systemInstruction: geminiSearchSystemPrompt(today, maxFindings, maxMustUse, maxSearches),
-        tools: [{ googleSearch: {} }],
-      },
-    });
-    const u = res.usageMetadata;
-    const gm = res.candidates?.[0]?.groundingMetadata;
-    const gQueries = gm?.webSearchQueries ?? [];
-    for (const c of gm?.groundingChunks ?? []) {
-      const title = c.web?.title ?? "";
-      // Grounding links are redirect URLs; the title is the site's domain. Key by domain.
-      if (title) seen.set(`domain:${title.replace(/^www\./, "")}`, { title, url: c.web?.uri ?? "", page_age: null });
-    }
-    queriesRun.push(...gQueries);
-    const gText = res.text ?? "";
-    const gParsed = extractJson(gText) as { findings?: Omit<ResearchFinding, "verified_link">[]; note?: string };
-    const domainSeen = (url: string) => {
+    const header = (messages[0].content as string).split("\nResearch plan (run in this order):")[0];
+    const perAngleMustUse = Math.max(1, Math.ceil(maxMustUse / Math.max(1, plan.angles.length)));
+    let gIn = 0;
+    let gOut = 0;
+    let gSearches = 0;
+    let chunkCount = 0;
+    const redirectToReal = new Map<string, string>();
+    const resolve = async (uri: string) => {
+      if (!uri || redirectToReal.has(uri)) return;
       try {
-        const host = new URL(url).hostname.replace(/^www\./, "");
-        return [...seen.keys()].some((k) => k.startsWith("domain:") && (host === k.slice(7) || host.endsWith(`.${k.slice(7)}`)));
+        const r = await fetch(uri, { method: "GET", redirect: "manual" });
+        const loc = r.headers.get("location");
+        redirectToReal.set(uri, loc || uri);
       } catch {
-        return false;
+        redirectToReal.set(uri, uri);
       }
     };
-    const gFindings: ResearchFinding[] = (gParsed.findings ?? []).slice(0, maxFindings).map((f) => ({ ...f, verified_link: domainSeen(f.url ?? "") }));
+    const perAngle = await Promise.all(
+      plan.angles.map(async (a) => {
+        const line = `- ${JOB_LABEL[a.job ?? "extra"]} · ${ANGLE_LABELS[a.angle] ?? a.angle} · dimension: ${a.dimension ?? "?"}${a.student_line ? ` · student wrote: "${a.student_line}"` : ""}. ${a.why}\n  queries: ${a.queries.map((q) => `"${q}"`).join(", ")}`;
+        try {
+          const res = await ai.models.generateContent({
+            model: gModel,
+            contents: [{ role: "user", parts: [{ text: `${header}\nResearch plan (this call covers ONE angle; search every query listed):\n${line}` }] }],
+            config: {
+              systemInstruction: geminiSearchSystemPrompt(today, 3, perAngleMustUse, a.queries.length),
+              tools: [{ googleSearch: {} }],
+            },
+          });
+          const u = res.usageMetadata;
+          gIn += (u?.promptTokenCount ?? 0) + (u?.toolUsePromptTokenCount ?? 0);
+          gOut += (u?.candidatesTokenCount ?? 0) + (u?.thoughtsTokenCount ?? 0);
+          const gm = res.candidates?.[0]?.groundingMetadata;
+          const qs = gm?.webSearchQueries ?? [];
+          gSearches += qs.length;
+          queriesRun.push(...qs);
+          const chunks = gm?.groundingChunks ?? [];
+          chunkCount += chunks.length;
+          await Promise.all(chunks.map((c) => resolve(c.web?.uri ?? "")));
+          for (const c of chunks) {
+            const real = redirectToReal.get(c.web?.uri ?? "") ?? c.web?.uri ?? "";
+            if (real) seen.set(normaliseUrl(real), { title: c.web?.title ?? "", url: real, page_age: null });
+          }
+          const parsed = extractJson(res.text ?? "") as { findings?: Omit<ResearchFinding, "verified_link">[] };
+          const out: ResearchFinding[] = [];
+          for (const f of parsed.findings ?? []) {
+            let url = f.url ?? "";
+            if (url.includes("vertexaisearch") || url.includes("grounding-api-redirect")) {
+              await resolve(url);
+              url = redirectToReal.get(url) ?? url;
+            }
+            const job = a.job ?? f.job;
+            out.push({ ...f, job, dimension: f.dimension || a.dimension, url, verified_link: seen.has(normaliseUrl(url)) });
+          }
+          return out;
+        } catch (err) {
+          console.error("Gemini angle search failed", err);
+          return [] as ResearchFinding[];
+        }
+      }),
+    );
+    const PRI: Record<string, number> = { "must-use": 0, useful: 1, optional: 2 };
+    const merged = perAngle
+      .flat()
+      .sort(
+        (x, y) =>
+          (x.job === "fact_check" ? -1 : 0) - (y.job === "fact_check" ? -1 : 0) ||
+          (PRI[x.priority ?? "optional"] ?? 2) - (PRI[y.priority ?? "optional"] ?? 2),
+      );
+    // Keep the overall must-use cap.
+    let mu = 0;
+    for (const f of merged) if (f.priority === "must-use" && f.job !== "fact_check" && ++mu > maxMustUse) f.priority = "useful";
+    const gFindings = merged.slice(0, maxFindings);
     return {
       status: "completed",
       model,
       search_model: gModel,
       search_backend: "gemini",
-      search_mode: "single",
+      search_mode: "fanout",
       today,
       plan: planOut,
       sources_allowed: [],
@@ -596,13 +642,8 @@ ${planForSearch}`,
       sources_seen: [...seen.values()].slice(0, 40),
       marks: opts.marks ?? null,
       answer_points: opts.answerPoints,
-      note: gParsed.note || undefined,
-      usage: {
-        // Prompt plus the search material Gemini read (toolUsePromptTokenCount), billed as input.
-        inputTokens: (u?.promptTokenCount ?? 0) + (u?.toolUsePromptTokenCount ?? 0),
-        outputTokens: (u?.candidatesTokenCount ?? 0) + (u?.thoughtsTokenCount ?? 0),
-        searches: gQueries.length,
-      },
+      note: `Gemini per-angle search: ${plan.angles.length} calls, ${gSearches} Google searches reported, ${chunkCount} grounding sources.`,
+      usage: { inputTokens: gIn, outputTokens: gOut, searches: gSearches },
     };
   }
 
