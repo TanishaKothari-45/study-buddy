@@ -6,6 +6,7 @@ import type { Id } from "./_generated/dataModel";
 import { gsPaper, marksValue } from "./schema";
 import { isAdmin } from "./admin";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
+import { saveAnalysis } from "./analysis";
 
 const MAX_IMAGES = 40;
 const MAX_FILE_BYTES = 25 * 1024 * 1024;
@@ -165,6 +166,8 @@ export const setAnswerMarks = mutation({
       startedAt: undefined,
       completedAt: undefined,
     });
+    // Drop the old analysis rows; they're rebuilt when the new evaluation finishes.
+    await saveAnalysis(ctx, e._id);
     await ctx.scheduler.runAfter(0, internal.evaluationRunner.run, { evaluationId: e._id });
   },
 });

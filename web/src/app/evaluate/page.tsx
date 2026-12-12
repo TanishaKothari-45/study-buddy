@@ -1,6 +1,7 @@
 "use client";
 
 import { Suspense, useCallback, useState } from "react";
+import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AnimatePresence, MotionConfig, motion } from "framer-motion";
 import { useMutation, useQuery } from "convex/react";
@@ -167,9 +168,14 @@ function EvaluatePageInner() {
                     animate={{ opacity: 1, y: 0 }}
                     className="mb-6"
                 >
-                    <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-ev-muted">
-                        <History className="h-3.5 w-3.5" /> Recent
-                    </p>
+                    <div className="mb-2 flex items-center justify-between">
+                        <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-ev-muted">
+                            <History className="h-3.5 w-3.5" /> Recent
+                        </p>
+                        <Link href="/answers" className="text-xs font-semibold text-ev-accent hover:underline">
+                            See all
+                        </Link>
+                    </div>
                     <div className="-mx-4 flex snap-x gap-2 overflow-x-auto px-4 pb-1 md:mx-0 md:px-0">
                         {history.map((h) => {
                             const active = h._id === evaluationId;

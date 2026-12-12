@@ -23,6 +23,33 @@ export const gsPaper = v.union(v.literal("GS1"), v.literal("GS2"), v.literal("GS
 /** Mains marks: 10 (150-word limit) or 15 (250-word limit). */
 export const marksValue = v.union(v.literal(10), v.literal(15));
 
+/** Per-answer summary, see `Analysis` in convex/analysis.ts. */
+export const analysisValidator = v.object({
+  version: v.number(),
+  gsPaper: v.optional(gsPaper),
+  subjectId: v.optional(v.string()),
+  subjectLabel: v.optional(v.string()),
+  topicId: v.optional(v.string()),
+  topicLabel: v.optional(v.string()),
+  classifiedBy: v.union(v.literal("research"), v.literal("evaluator"), v.literal("none")),
+  syllabusDomain: v.optional(v.string()),
+  secondaryDomain: v.optional(v.string()),
+  directive: v.optional(v.string()),
+  directiveKey: v.optional(v.string()),
+  marks: v.optional(v.number()),
+  wordLimit: v.optional(v.number()),
+  wordsWritten: v.optional(v.number()),
+  scoreFrom: v.optional(v.number()),
+  scoreTo: v.optional(v.number()),
+  outOf: v.optional(v.number()),
+  scorePct: v.optional(v.number()),
+  covered: v.number(),
+  weak: v.number(),
+  missing: v.number(),
+  criticalGaps: v.number(),
+  factErrors: v.number(),
+});
+
 export default defineSchema({
   // The app owns the users table. Convex Auth stores only the id that
   // users.createUserPassword returns; the email lives in the username component.
@@ -109,6 +136,8 @@ export default defineSchema({
     lineBoxStatus: v.optional(v.union(v.literal("pending"), v.literal("completed"), v.literal("skipped"), v.literal("failed"))),
     lineBoxes: v.optional(v.array(v.object({ quote: v.string(), page: v.number(), box: v.array(v.number()) }))),
     lineBoxNote: v.optional(v.string()),
+    /** Flat facts about the finished answer for history filters and progress reports (convex/analysis.ts). */
+    analysis: v.optional(analysisValidator),
     createdAt: v.number(),
     /** Set when an existing evaluation is queued again (e.g. new marks in a batch). */
     queuedAt: v.optional(v.number()),
@@ -116,7 +145,48 @@ export default defineSchema({
     completedAt: v.optional(v.number()),
   })
     .index("by_user", ["userId", "createdAt"])
+    .index("by_user_paper", ["userId", "analysis.gsPaper", "createdAt"])
     .index("by_user_status", ["userId", "status"])
     .index("by_status", ["status"])
     .index("by_judge_status", ["judgeStatus"]),
+
+  /**
+   * One row per ideal-structure line the report checked, for every finished answer
+   * (intro "Why it matters": missing, body "Economic": weak, ...). Written by
+   * convex/analysis.ts; rebuilt whenever the evaluation is re-run. The raw for
+   * "where do I lose marks" and "how have my intros improved" reports.
+   */
+  answerLines: defineTable({
+    userId: v.id("users"),
+    evaluationId: v.id("evaluations"),
+    /** The answer's createdAt, so rows sort and window by when the answer was written. */
+    createdAt: v.number(),
+    gsPaper: v.optional(gsPaper),
+    subjectId: v.optional(v.string()),
+    topicId: v.optional(v.string()),
+    section: v.union(v.literal("intro"), v.literal("body"), v.literal("conclusion"), v.literal("other")),
+    slot: v.union(
+      v.literal("start_with"),
+      v.literal("why_it_matters"),
+      v.literal("dimension"),
+      v.literal("for"),
+      v.literal("against"),
+      v.literal("judgement"),
+      v.literal("sum_up"),
+      v.literal("way_ahead"),
+      v.literal("other"),
+    ),
+    /** The ideal-line label as the report wrote it ("Economic", "Way ahead"). */
+    label: v.string(),
+    partIndex: v.number(),
+    partTitle: v.string(),
+    status: v.union(v.literal("covered"), v.literal("weak"), v.literal("missing")),
+    severity: v.optional(v.union(v.literal("critical"), v.literal("high"), v.literal("medium"), v.literal("low"))),
+    evidence: v.optional(v.union(v.literal("missing"), v.literal("incomplete"))),
+    wrongFacts: v.number(),
+  })
+    .index("by_evaluation", ["evaluationId"])
+    .index("by_user", ["userId", "createdAt"])
+    .index("by_user_slot", ["userId", "slot", "createdAt"])
+    .index("by_user_subject", ["userId", "subjectId", "createdAt"]),
 });

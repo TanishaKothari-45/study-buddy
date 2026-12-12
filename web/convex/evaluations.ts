@@ -1,4 +1,5 @@
 import { ConvexError, v } from "convex/values";
+import { paginationOptsValidator } from "convex/server";
 import { internalMutation, internalQuery, mutation, query } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { getAuthUserId } from "@convex-dev/auth/server";
@@ -6,6 +7,7 @@ import { evaluationStage, gsPaper, marksValue } from "./schema";
 import type { Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { isAdmin } from "./admin";
+import { saveAnalysis } from "./analysis";
 
 const MAX_FILES = 10;
 const MAX_FILE_BYTES = 10 * 1024 * 1024; // 10 MB, same limit the upload box shows
@@ -145,7 +147,7 @@ export const listMine = query({
       .query("evaluations")
       .withIndex("by_user", (q) => q.eq("userId", userId))
       .order("desc")
-      .take(20);
+      .take(10);
     return rows.map((e) => ({
       _id: e._id,
       status: e.status,
@@ -154,6 +156,56 @@ export const listMine = query({
       batchId: e.batchId ?? null,
       questionNumber: e.questionNumber ?? null,
     }));
+  },
+});
+
+/**
+ * "My answers": the signed-in user's saved answers, newest first, a page at a time
+ * (the page asks for 10). Optional GS paper filter. Failed and cancelled runs are
+ * left out; a running one shows with its status.
+ */
+export const listMyAnswers = query({
+  args: { paginationOpts: paginationOptsValidator, gsPaper: v.optional(gsPaper) },
+  handler: async (ctx, { paginationOpts, gsPaper: paper }) => {
+    const userId = await getAuthUserId(ctx);
+    if (userId === null) return { page: [], isDone: true, continueCursor: "" };
+    const base = paper
+      ? ctx.db
+          .query("evaluations")
+          .withIndex("by_user_paper", (q) => q.eq("userId", userId).eq("analysis.gsPaper", paper))
+      : ctx.db.query("evaluations").withIndex("by_user", (q) => q.eq("userId", userId));
+    const result = await base
+      .order("desc")
+      .filter((q) => q.and(q.neq(q.field("status"), "failed"), q.neq(q.field("status"), "cancelled")))
+      .paginate(paginationOpts);
+    return {
+      ...result,
+      page: result.page.map((e) => {
+        const r = e.result as { question?: string; feedback?: { verdict?: { top_line?: string } } } | undefined;
+        const a = e.analysis;
+        return {
+          _id: e._id,
+          status: e.status,
+          question: r?.question ?? e.providedQuestion ?? null,
+          topLine: r?.feedback?.verdict?.top_line ?? null,
+          gsPaper: a?.gsPaper ?? e.gsPaper ?? null,
+          subject: a?.subjectLabel ?? null,
+          topic: a?.topicLabel ?? null,
+          directive: a?.directive ?? null,
+          marks: a?.marks ?? e.marks ?? null,
+          scoreFrom: a?.scoreFrom ?? null,
+          scoreTo: a?.scoreTo ?? null,
+          outOf: a?.outOf ?? null,
+          covered: a?.covered ?? null,
+          weak: a?.weak ?? null,
+          missing: a?.missing ?? null,
+          pages: e.files.length,
+          createdAt: e.createdAt,
+          batchId: e.batchId ?? null,
+          questionNumber: e.questionNumber ?? null,
+        };
+      }),
+    };
   },
 });
 
@@ -215,6 +267,8 @@ export const complete = internalMutation({
       judgeStartedAt: Date.now(),
       completedAt: Date.now(),
     });
+    // Save the flat facts (paper, subject, score, one row per ideal line) for history and progress reports.
+    await saveAnalysis(ctx, evaluationId);
     // Claude reviews Gemini's evaluation in the background.
     await ctx.scheduler.runAfter(0, internal.judge.run, { evaluationId });
     // Find where each flagged line sits on the photo, for the photo strips in the report.
