@@ -339,15 +339,23 @@ type SearchRun = {
   inr: number;
 };
 
+function searchPrice(model: string | undefined) {
+  const key = Object.keys(SEARCH_PRICES).find((k) => (model ?? "").startsWith(k)) ?? "claude-sonnet-5-5";
+  return SEARCH_PRICES[key];
+}
+
 function searchInr(r: Research | null): number {
   if (!r?.usage) return 0;
-  const key = Object.keys(SEARCH_PRICES).find((k) => (r.search_model ?? "").startsWith(k)) ?? "claude-sonnet-5-5";
-  const p = SEARCH_PRICES[key];
+  const p = searchPrice(r.search_model);
   const u = r.usage;
-  const usd =
+  let usd =
     (u.inputTokens * p.input + u.outputTokens * p.output + (u.cacheReadTokens ?? 0) * p.cacheRead + (u.cacheWriteTokens ?? 0) * p.cacheWrite) /
       1_000_000 +
     u.searches * SEARCH_FEE_USD;
+  if (r.writer_usage) {
+    const w = searchPrice(r.writer_model);
+    usd += (r.writer_usage.inputTokens * w.input + r.writer_usage.outputTokens * w.output) / 1_000_000;
+  }
   return usd * INR_PER_USD;
 }
 
@@ -583,20 +591,25 @@ export const compareSearch = internalAction({
 
 
 // ---------------------------------------------------------------------------
-// Search model and search count: Sonnet with 7 searches (current) vs Haiku 5.5
-// with 7 vs Haiku 5.5 with 4. Same saved plan for every variant; with 4, the
+// Search model, search count and two-step reading: Sonnet with 7 searches
+// (current), Haiku 5.5 with 7, Haiku copies passages then Sonnet or Haiku
+// writes the findings, and Haiku 5.5 with 4. Same saved plan for every variant; with 4, the
 // first 4 planned queries in job order run (fact-checks first). Opus reviews
 // the finding sets blind and ranks them.
 //
 //   npx convex run experiments:compareSearchModels '{"count": 5}'
 // ---------------------------------------------------------------------------
 
-type ModelVariant = { key: string; label: string; model: string; maxQueries: number };
+type ModelVariant = { key: string; label: string; model: string; maxQueries: number; writerModel?: string };
 const MODEL_VARIANTS: ModelVariant[] = [
   { key: "sonnet7", label: "Sonnet 5.5, 7 searches (current)", model: "claude-sonnet-5-5", maxQueries: 7 },
   { key: "haiku7", label: "Haiku 5.5, 7 searches", model: "claude-haiku-5-5", maxQueries: 7 },
+  { key: "extract_sonnet", label: "Haiku copies passages, Sonnet writes findings (7)", model: "claude-haiku-5-5", maxQueries: 7, writerModel: "claude-sonnet-5-5" },
+  { key: "extract_haiku", label: "Haiku copies passages, Haiku writes findings (7)", model: "claude-haiku-5-5", maxQueries: 7, writerModel: "claude-haiku-5-5" },
   { key: "haiku4", label: "Haiku 5.5, 4 searches", model: "claude-haiku-5-5", maxQueries: 4 },
 ];
+
+const mustUse = (r: Research | null) => r?.findings?.filter((f) => f.priority === "must-use").length ?? 0;
 
 type ModelRun = { variant: ModelVariant; research: Research | null; error?: string; seconds: number; inr: number };
 
@@ -705,6 +718,7 @@ export const compareSearchModels = internalAction({
                 searchMode: "single",
                 searchModel: variant.model,
                 maxQueries: variant.maxQueries,
+                writerModel: variant.writerModel,
               });
               return { variant, research, seconds: (Date.now() - started) / 1000, inr: searchInr(research) };
             } catch (err) {
@@ -728,7 +742,7 @@ export const compareSearchModels = internalAction({
       }),
     );
 
-    type Tot = { inr: number; seconds: number; overall: number; n: number; wins: number; searches: number; findings: number; failures: number };
+    type Tot = { inr: number; seconds: number; overall: number; n: number; wins: number; searches: number; findings: number; mustUse: number; failures: number };
     const totals = new Map<string, Tot>();
     let reviewInr = 0;
     const lines: string[] = [
@@ -741,16 +755,17 @@ export const compareSearchModels = internalAction({
       if (review) reviewInr += review.reviewInr;
       lines.push(`## Question ${qi + 1}`, "", `> ${item.question}`, "", `Marks: ${item.marks ?? "?"} · Paper: ${item.gsPaper ?? "not given"} · Evaluation ${item.evaluationId}`, "");
       lines.push(
-        "| Variant | Overall | Fact-checks | Gap coverage | Accuracy | Usefulness | Findings | Searches | Tokens in / cache read / cache write / out | ₹ | Seconds |",
+        "| Variant | Overall | Fact-checks | Gap coverage | Accuracy | Usefulness | Findings (must-use) | Searches | Tokens in / cache read / cache write / out (+ writer in/out) | ₹ | Seconds |",
         "|---|---|---|---|---|---|---|---|---|---|---|",
       );
       for (const r of runs) {
         const s = review?.byKey.get(r.variant.key);
         const u = r.research?.usage;
         lines.push(
-          `| ${r.variant.label}${r.error ? ` (failed: ${r.error})` : ""} | ${s?.overall ?? "-"} | ${s?.fact_checks ?? "-"} | ${s?.gap_coverage ?? "-"} | ${s?.accuracy ?? "-"} | ${s?.usefulness ?? "-"} | ${r.research?.findings?.length ?? 0} | ${u?.searches ?? 0} | ${u?.inputTokens ?? 0} / ${u?.cacheReadTokens ?? 0} / ${u?.cacheWriteTokens ?? 0} / ${u?.outputTokens ?? 0} | ${r.inr.toFixed(2)} | ${r.seconds.toFixed(0)} |`,
+          `| ${r.variant.label}${r.error ? ` (failed: ${r.error})` : ""} | ${s?.overall ?? "-"} | ${s?.fact_checks ?? "-"} | ${s?.gap_coverage ?? "-"} | ${s?.accuracy ?? "-"} | ${s?.usefulness ?? "-"} | ${r.research?.findings?.length ?? 0} (${mustUse(r.research)}) | ${u?.searches ?? 0} | ${u?.inputTokens ?? 0} / ${u?.cacheReadTokens ?? 0} / ${u?.cacheWriteTokens ?? 0} / ${u?.outputTokens ?? 0}${r.research?.writer_usage ? ` (+ ${r.research.writer_usage.inputTokens} / ${r.research.writer_usage.outputTokens}; ${r.research.passages ?? 0} passages)` : ""} | ${r.inr.toFixed(2)} | ${r.seconds.toFixed(0)} |`,
         );
-        const t = totals.get(r.variant.key) ?? { inr: 0, seconds: 0, overall: 0, n: 0, wins: 0, searches: 0, findings: 0, failures: 0 };
+        const t = totals.get(r.variant.key) ?? { inr: 0, seconds: 0, overall: 0, n: 0, wins: 0, searches: 0, findings: 0, mustUse: 0, failures: 0 };
+        t.mustUse += mustUse(r.research);
         t.inr += r.inr;
         t.seconds += r.seconds;
         t.searches += u?.searches ?? 0;
@@ -787,6 +802,7 @@ export const compareSearchModels = internalAction({
         avgSeconds: Math.round(t.seconds / k),
         avgSearches: Number((t.searches / k).toFixed(1)),
         avgFindings: Number((t.findings / k).toFixed(1)),
+        avgMustUse: Number((t.mustUse / k).toFixed(1)),
         failures: t.failures,
       };
     });
@@ -795,9 +811,9 @@ export const compareSearchModels = internalAction({
       0,
       "## Summary (average per question)",
       "",
-      "| Variant | Overall score | Judged best | ₹ search step | Seconds | Searches | Findings | Failures |",
-      "|---|---|---|---|---|---|---|---|",
-      ...summary.map((s) => `| ${s.variant} | ${s.avgOverall ?? "-"} | ${s.best} | ${s.avgInr} | ${s.avgSeconds} | ${s.avgSearches} | ${s.avgFindings} | ${s.failures} |`),
+      "| Variant | Overall score | Judged best | ₹ search step | Seconds | Searches | Findings | Must-use | Failures |",
+      "|---|---|---|---|---|---|---|---|---|",
+      ...summary.map((s) => `| ${s.variant} | ${s.avgOverall ?? "-"} | ${s.best} | ${s.avgInr} | ${s.avgSeconds} | ${s.avgSearches} | ${s.avgFindings} | ${s.avgMustUse} | ${s.failures} |`),
       "",
       `Blind review cost ₹${reviewInr.toFixed(2)} in total.`,
       "",
