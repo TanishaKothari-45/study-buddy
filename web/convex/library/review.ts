@@ -9,7 +9,7 @@
  * When the library version matches web search over enough answers, set
  * LIBRARY_MODE=hybrid to start saving searches.
  *
- * Env: LIBRARY_REVIEW_MODEL (default gemini-3.8-flash), LIBRARY_REVIEWS_PER_NIGHT (default 20).
+ * Env: LIBRARY_REVIEW_MODEL (default gemini-3.8-flash); how many a night follows LIBRARY_BUDGET (sources.ts).
  *   npx convex run library/review:reviewShadows
  *   npx convex run library/data:shadowStats
  */
@@ -19,6 +19,7 @@ import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { blindPair, cleanKey } from "../experiments";
 import { planUserMessage, type Research } from "../research";
+import { libraryBudget } from "./sources";
 
 const DEFAULT_REVIEW_MODEL = "gemini-3.8-flash";
 const OPUS = "claude-opus-5-5";
@@ -70,7 +71,7 @@ export const reviewShadows = internalAction({
   handler: async (ctx, { limit }) => {
     const k = keys();
     const model = process.env.LIBRARY_REVIEW_MODEL || DEFAULT_REVIEW_MODEL;
-    const n = limit ?? (Number(process.env.LIBRARY_REVIEWS_PER_NIGHT) || 20);
+    const n = limit ?? libraryBudget().reviewsPerNight;
     const items: { evaluationId: Id<"evaluations">; question: string; research: unknown }[] = await ctx.runQuery(internal.library.data.shadowsToReview, { limit: n * 3 });
     let judged = 0;
     const out = [];

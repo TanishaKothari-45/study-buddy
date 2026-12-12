@@ -22,7 +22,7 @@ import { ANGLE_LABELS, CORE_SOURCES, TAXONOMY } from "../evaluation/currentAffai
 import { librarySubtopics } from "./hierarchy";
 import { cleanKey } from "./extract";
 import { fetchText, htmlToText, log, newTally, pool, processPage, unseen } from "./intake";
-import { tierOfHost } from "./sources";
+import { libraryBudget, tierOfHost } from "./sources";
 import { parseRss } from "./intake";
 
 const DEFAULT_DISCOVERY_MODEL = "claude-sonnet-5-5";
@@ -169,7 +169,7 @@ export const sweepSubtopic = internalAction({
       const key = `sweep:${subtopicId}`;
       const last = await ctx.runQuery(internal.library.data.getState, { key });
       const first = !last;
-      const sinceDays = first ? BOOTSTRAP_DAYS : Math.min(30, Math.ceil((Date.now() - last.at) / 86_400_000) + 2);
+      const sinceDays = first ? BOOTSTRAP_DAYS : Math.min(35, Math.ceil((Date.now() - last.at) / 86_400_000) + 2);
       try {
         result = await runSweep(ctx, "sweep", {
           label: `${st.paper} > ${st.topic} > ${st.label}`,
@@ -196,13 +196,21 @@ export const runGroup = internalAction({
   handler: async (ctx, { group }) => {
     const topics = WEEKLY_GROUPS[group];
     if (!topics) throw new Error(`Unknown group ${group}. Groups: ${Object.keys(WEEKLY_GROUPS).join(", ")}`);
-    // LIBRARY_SWEEP_EVERY_WEEKS=2 sweeps each group every other week (cheaper, slower to refresh).
-    const every = Math.max(1, Number(process.env.LIBRARY_SWEEP_EVERY_WEEKS) || 1);
+    // How often each group is swept depends on LIBRARY_BUDGET (see sources.ts).
+    const budget = libraryBudget();
+    if (budget.sweepEveryWeeks === null) return { group, skipped: `sweeps are off (budget ${budget.name})` };
     const week = Math.floor(Date.now() / (7 * 86_400_000));
-    if (week % every !== 0) return { group, skipped: `runs every ${every} weeks` };
-    const ids = librarySubtopics()
+    const dueWeek = week % budget.sweepEveryWeeks === 0;
+    let ids = librarySubtopics()
       .filter((s) => topics.includes(topicOf(s.id)))
       .map((s) => s.id);
+    if (!dueWeek) {
+      // Off-week: only subtopics never swept yet (their first 12-month fill shouldn't wait).
+      const never: string[] = [];
+      for (const id of ids) if (!(await ctx.runQuery(internal.library.data.getState, { key: `sweep:${id}` }))) never.push(id);
+      ids = never;
+      if (ids.length === 0) return { group, skipped: `runs every ${budget.sweepEveryWeeks} weeks (budget ${budget.name})` };
+    }
     if (ids.length) await ctx.scheduler.runAfter(0, internal.library.discovery.sweepSubtopic, { subtopicId: ids[0], queue: ids.slice(1) });
     return { group, subtopics: ids.length };
   },
@@ -246,6 +254,7 @@ export const sweepReports = internalAction({
 export const sweepAllReports = internalAction({
   args: { force: v.optional(v.boolean()) },
   handler: async (ctx, { force }) => {
+    if (!force && !libraryBudget().reportSweeps) return;
     await ctx.scheduler.runAfter(0, internal.library.discovery.sweepReports, { paper: "GS1", queue: ["GS2", "GS3", "GS4"], force });
   },
 });
@@ -267,6 +276,7 @@ export const HEADLINE_FEEDS = [
 export const runHeadlines = internalAction({
   args: {},
   handler: async (ctx) => {
+    if (!libraryBudget().headlines) return { skipped: "headlines are off for this budget" };
     const titles: string[] = [];
     const errors: string[] = [];
     for (const url of HEADLINE_FEEDS) {

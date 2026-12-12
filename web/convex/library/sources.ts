@@ -144,3 +144,30 @@ export function tierOfHost(urlOrHost: string): SourceTier {
     return "official";
   return "news";
 }
+
+/**
+ * One switch for what the library spends (LIBRARY_BUDGET env, default "lean"):
+ * - minimal: fixed feeds only (PIB, PRS, RBI, Vision); no Sonnet searching. ~₹800/month.
+ * - lean: + daily headlines traced to official sites, monthly sweep of all subtopics. ~₹1.5-2k/month.
+ * - full: weekly sweeps, more judged answers. ~₹4-5.5k/month.
+ * LIBRARY_SWEEP_EVERY_WEEKS and LIBRARY_REVIEWS_PER_NIGHT override the budget's values.
+ */
+export type Budget = "minimal" | "lean" | "full";
+export function libraryBudget(): { name: Budget; sweepEveryWeeks: number | null; headlines: boolean; reviewsPerNight: number; reportSweeps: boolean } {
+  const raw = (process.env.LIBRARY_BUDGET ?? "lean").trim().toLowerCase();
+  const name: Budget = raw === "minimal" || raw === "full" ? raw : "lean";
+  const base =
+    name === "minimal"
+      ? { sweepEveryWeeks: null, headlines: false, reviewsPerNight: 5, reportSweeps: false }
+      : name === "full"
+        ? { sweepEveryWeeks: 1, headlines: true, reviewsPerNight: 20, reportSweeps: true }
+        : { sweepEveryWeeks: 4, headlines: true, reviewsPerNight: 5, reportSweeps: true };
+  const every = Number(process.env.LIBRARY_SWEEP_EVERY_WEEKS);
+  const reviews = Number(process.env.LIBRARY_REVIEWS_PER_NIGHT);
+  return {
+    name,
+    ...base,
+    sweepEveryWeeks: every > 0 ? every : base.sweepEveryWeeks,
+    reviewsPerNight: reviews > 0 ? reviews : base.reviewsPerNight,
+  };
+}
