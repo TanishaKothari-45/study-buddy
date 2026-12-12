@@ -137,7 +137,7 @@ export const get = query({
   },
 });
 
-/** The signed-in user's recent evaluations, newest first. */
+/** The signed-in user's 5 latest answers for the Recent list on the evaluate page. "See all" opens My answers. */
 export const listMine = query({
   args: {},
   handler: async (ctx) => {
@@ -147,11 +147,17 @@ export const listMine = query({
       .query("evaluations")
       .withIndex("by_user", (q) => q.eq("userId", userId))
       .order("desc")
-      .take(10);
+      .filter((q) => q.and(q.neq(q.field("status"), "failed"), q.neq(q.field("status"), "cancelled")))
+      .take(5);
     return rows.map((e) => ({
       _id: e._id,
       status: e.status,
       question: (e.result as { question?: string } | undefined)?.question ?? e.providedQuestion ?? null,
+      gsPaper: e.analysis?.gsPaper ?? e.gsPaper ?? null,
+      domain: e.analysis?.domainLabel ?? null,
+      scoreFrom: e.analysis?.scoreFrom ?? null,
+      scoreTo: e.analysis?.scoreTo ?? null,
+      outOf: e.analysis?.outOf ?? null,
       createdAt: e.createdAt,
       batchId: e.batchId ?? null,
       questionNumber: e.questionNumber ?? null,
