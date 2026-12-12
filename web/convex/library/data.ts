@@ -234,6 +234,7 @@ export const shadowsToReview = internalQuery({
 export const saveShadowReview = internalMutation({
   args: {
     evaluationId: v.id("evaluations"),
+    judge: v.optional(v.string()),
     identical: v.boolean(),
     webOverall: v.optional(v.number()),
     libraryOverall: v.optional(v.number()),
@@ -254,6 +255,28 @@ export const saveShadowReview = internalMutation({
   },
 });
 
+/** Pairs the cheap judge already judged and Opus hasn't, for the weekly spot-check. */
+export const pairsForSpotCheck = internalQuery({
+  args: { limit: v.number() },
+  handler: async (ctx, { limit }) => {
+    const out: { evaluationId: Id<"evaluations">; question: string; research: unknown }[] = [];
+    for await (const r of ctx.db.query("caShadowReviews").withIndex("by_at").order("desc")) {
+      if (out.length >= limit) break;
+      if (r.identical || (r.judge ?? "").startsWith("claude")) continue;
+      const others = await ctx.db
+        .query("caShadowReviews")
+        .withIndex("by_evaluation", (q) => q.eq("evaluationId", r.evaluationId))
+        .collect();
+      if (others.some((o) => (o.judge ?? "").startsWith("claude"))) continue;
+      const e = await ctx.db.get(r.evaluationId);
+      if (!e) continue;
+      const question = ((e.result as { question?: string } | undefined)?.question ?? e.providedQuestion ?? "").trim();
+      out.push({ evaluationId: e._id, question, research: e.research });
+    }
+    return out;
+  },
+});
+
 /**
  * Free: how the library-first version is doing against web search on real answers.
  *   npx convex run --prod library/data:shadowStats
@@ -261,8 +284,14 @@ export const saveShadowReview = internalMutation({
 export const shadowStats = internalQuery({
   args: {},
   handler: async (ctx) => {
-    const rows = await ctx.db.query("caShadowReviews").order("desc").take(500);
+    const all = await ctx.db.query("caShadowReviews").order("desc").take(800);
+    const opus = all.filter((r) => (r.judge ?? "").startsWith("claude"));
+    const rows = all.filter((r) => !(r.judge ?? "").startsWith("claude"));
     const judged = rows.filter((r) => !r.identical && r.webOverall !== undefined && r.libraryOverall !== undefined);
+    // Does the cheap judge pick the same winner as Opus on the same pairs?
+    const pairs = opus
+      .map((o) => ({ o, c: judged.find((r) => r.evaluationId === o.evaluationId) }))
+      .filter((x): x is { o: (typeof opus)[number]; c: (typeof judged)[number] } => !!x.c);
     const avg = (xs: number[]) => (xs.length ? Number((xs.reduce((a, b) => a + b, 0) / xs.length).toFixed(2)) : null);
     return {
       reviewed: rows.length,
@@ -278,6 +307,10 @@ export const shadowStats = internalQuery({
       avgWebSearches: avg(rows.map((r) => r.webSearches)),
       avgWebSearchesIfLibrary: avg(rows.map((r) => r.webSearchesNeeded)),
       latestProblems: judged.slice(0, 5).flatMap((r) => r.libraryProblems ?? []).slice(0, 10),
+      opusSpotChecks: pairs.length,
+      cheapJudgeAgreesWithOpus: pairs.length ? `${pairs.filter((x) => x.o.best === x.c.best).length} of ${pairs.length}` : "-",
+      opusLibraryAvgOverall: avg(opus.filter((r) => r.libraryOverall !== undefined).map((r) => r.libraryOverall!)),
+      opusWebAvgOverall: avg(opus.filter((r) => r.webOverall !== undefined).map((r) => r.webOverall!)),
     };
   },
 });

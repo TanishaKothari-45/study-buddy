@@ -18,10 +18,12 @@ import Anthropic from "@anthropic-ai/sdk";
 import { v } from "convex/values";
 import { internalAction, type ActionCtx } from "../_generated/server";
 import { internal } from "../_generated/api";
-import { ANGLE_LABELS, CORE_SOURCES, TAXONOMY, allSubtopics, findSubtopic } from "../evaluation/currentAffairsTaxonomy";
+import { ANGLE_LABELS, CORE_SOURCES, TAXONOMY } from "../evaluation/currentAffairsTaxonomy";
+import { librarySubtopics } from "./hierarchy";
 import { cleanKey } from "./extract";
 import { fetchText, htmlToText, log, newTally, pool, processPage, unseen } from "./intake";
 import { tierOfHost } from "./sources";
+import { parseRss } from "./intake";
 
 const DEFAULT_DISCOVERY_MODEL = "claude-sonnet-5-5";
 const BOOTSTRAP_DAYS = 365;
@@ -68,7 +70,7 @@ function topicOf(subtopicId: string): string {
 }
 
 function sitesFor(subtopicId: string): string[] {
-  const st = findSubtopic(subtopicId);
+  const st = librarySubtopics().find((s) => s.id === subtopicId);
   return [...new Set([...(st?.sources ?? []), ...(EXTRA_SOURCES[topicOf(subtopicId)] ?? []), ...CORE_SOURCES])];
 }
 
@@ -161,7 +163,7 @@ async function runSweep(ctx: ActionCtx, sourceId: string, sweep: Sweep) {
 export const sweepSubtopic = internalAction({
   args: { subtopicId: v.string(), queue: v.optional(v.array(v.string())) },
   handler: async (ctx, { subtopicId, queue }) => {
-    const st = allSubtopics().find((s) => s.id === subtopicId);
+    const st = librarySubtopics().find((s) => s.id === subtopicId);
     let result: unknown = null;
     if (st) {
       const key = `sweep:${subtopicId}`;
@@ -194,7 +196,7 @@ export const runGroup = internalAction({
   handler: async (ctx, { group }) => {
     const topics = WEEKLY_GROUPS[group];
     if (!topics) throw new Error(`Unknown group ${group}. Groups: ${Object.keys(WEEKLY_GROUPS).join(", ")}`);
-    const ids = allSubtopics()
+    const ids = librarySubtopics()
       .filter((s) => topics.includes(topicOf(s.id)))
       .map((s) => s.id);
     if (ids.length) await ctx.scheduler.runAfter(0, internal.library.discovery.sweepSubtopic, { subtopicId: ids[0], queue: ids.slice(1) });
@@ -241,5 +243,50 @@ export const sweepAllReports = internalAction({
   args: { force: v.optional(v.boolean()) },
   handler: async (ctx, { force }) => {
     await ctx.scheduler.runAfter(0, internal.library.discovery.sweepReports, { paper: "GS1", queue: ["GS2", "GS3", "GS4"], force });
+  },
+});
+
+/**
+ * Public news headlines (RSS) used only to spot what is in the news. For the
+ * most UPSC-relevant headlines, the search runs on official and research sites
+ * only, and cards are written from the pages found there; a headline with no
+ * official page gives no card. News article text is never read or stored.
+ */
+export const HEADLINE_FEEDS = [
+  "https://www.thehindu.com/news/national/feeder/default.rss",
+  "https://www.thehindu.com/business/Economy/feeder/default.rss",
+  "https://www.thehindu.com/sci-tech/energy-and-environment/feeder/default.rss",
+  "https://indianexpress.com/section/india/feed/",
+  "https://indianexpress.com/section/explained/feed/",
+];
+
+export const runHeadlines = internalAction({
+  args: {},
+  handler: async (ctx) => {
+    const titles: string[] = [];
+    const errors: string[] = [];
+    for (const url of HEADLINE_FEEDS) {
+      try {
+        for (const item of parseRss(await fetchText(url)).slice(0, 25)) titles.push(item.title);
+      } catch (err) {
+        errors.push(`${url}: ${err instanceof Error ? err.message.slice(0, 100) : String(err)}`);
+      }
+    }
+    if (titles.length === 0) return { errors };
+    const sites = [
+      ...new Set([...CORE_SOURCES, ...Object.values(EXTRA_SOURCES).flat(), ...librarySubtopics().flatMap((s) => s.sources)].filter((d) => {
+        const t = tierOfHost(d);
+        return t === "official" || t === "research";
+      })),
+    ].slice(0, 100);
+    const result = await runSweep(ctx, "headlines", {
+      label: "Today's news, traced to official sources",
+      brief: `Headlines from the last day (for spotting topics only):\n${[...new Set(titles)].map((t) => `- ${t}`).join("\n")}\n\nPick the headlines a UPSC Mains answer could use (policy, law, scheme, data, report, judgment, institution, international agreement, major event; skip crime, politics-as-usual, celebrity and local news). For each one you pick, search for the ORIGINAL official or research source (the press release, bill, judgment, report or data page), not another news story. One search per headline, most important first.`,
+      sites,
+      sinceDays: 3,
+      maxSearches: 8,
+      maxPages: 16,
+    });
+    return { ...result, feedErrors: errors };
   },
 });

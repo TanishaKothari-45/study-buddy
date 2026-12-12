@@ -308,10 +308,10 @@ const BACKFILL_PER_NIGHT = 1500;
  */
 export const autoBackfillPib = internalAction({
   args: {},
-  handler: async (ctx) => {
-    const state = await ctx.runQuery(internal.library.data.getState, { key: "pib_backfill" });
+  handler: async (ctx): Promise<{ done?: boolean; waiting?: string; from?: number }> => {
+    const state: { at: number; num?: number } | null = await ctx.runQuery(internal.library.data.getState, { key: "pib_backfill" });
     if (state?.num === -1) return { done: true };
-    const start = state?.num ?? (await ctx.runQuery(internal.library.data.maxPibPrid, {}));
+    const start: number = state?.num ?? (await ctx.runQuery(internal.library.data.maxPibPrid, {}));
     if (!start) return { waiting: "no PIB release seen yet" };
     await ctx.runMutation(internal.library.data.setState, { key: "pib_backfill", num: start - BACKFILL_PER_NIGHT });
     await ctx.scheduler.runAfter(0, internal.library.intake.backfillPib, { fromPrid: start, count: BACKFILL_PER_NIGHT, auto: true });

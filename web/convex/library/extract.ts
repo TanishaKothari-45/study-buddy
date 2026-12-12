@@ -13,8 +13,7 @@
  */
 import Anthropic from "@anthropic-ai/sdk";
 import { GoogleGenAI } from "@google/genai";
-import { allSubtopics } from "../evaluation/currentAffairsTaxonomy";
-import { ANGLES, hierarchyForPrompt, placeSubtopic } from "./hierarchy";
+import { ANGLES, hierarchyForPrompt, librarySubtopics, placeSubtopic } from "./hierarchy";
 import { promptVersion } from "../tracing";
 
 export const DEFAULT_LIBRARY_MODEL = "claude-haiku-5-5";
@@ -103,7 +102,7 @@ function cardSchema() {
       status: { type: "string", enum: [...STATUSES] },
       published_on: { type: "string" },
       track_name: { type: "string" },
-      subtopic: { type: "string", enum: ["none", ...allSubtopics().map((s) => s.id)] },
+      subtopic: { type: "string", enum: ["none", ...librarySubtopics().map((s) => s.id)] },
       topic_number: { type: "integer" },
       angle: { type: "string", enum: ANGLES },
     },

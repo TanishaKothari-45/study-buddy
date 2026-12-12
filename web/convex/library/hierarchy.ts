@@ -9,7 +9,7 @@
  * the subtopic and a topic number inside that subtopic's domain; the paper
  * and domain follow from the subtopic.
  */
-import { allSubtopics, type Angle } from "../evaluation/currentAffairsTaxonomy";
+import { allSubtopics, type Angle, type Subtopic } from "../evaluation/currentAffairsTaxonomy";
 import { type Paper, type SyllabusDomain, SYLLABUS } from "../evaluation/syllabus";
 
 export const SUBTOPIC_DOMAIN: Record<string, string> = {
@@ -85,7 +85,32 @@ export const SUBTOPIC_DOMAIN: Record<string, string> = {
   "ethics.corporate_governance": "Public_Service_Ethics",
   "ethics.technology": "Ethics_and_Human_Interface",
   "ethics.general": "Human_Values",
+  // Library-only subtopics (below)
+  "polity.separation_of_powers": "Separation_of_Powers",
+  "polity.regulators": "Statutory_and_Regulatory_Bodies",
+  "economy.investment_models": "Investment_Models",
+  "ethics.case_examples": "Case_Studies",
 };
+
+type LibrarySubtopic = Subtopic & { paper: "GS1" | "GS2" | "GS3" | "GS4"; topic: string };
+
+/**
+ * Subtopics the library uses on top of the research taxonomy, so every
+ * syllabus.json domain has at least one (the research planner's list is
+ * unchanged). Attitude, Aptitude, Emotional Intelligence and Moral Thinkers
+ * are static; their real-life examples are filed under ethics.case_examples.
+ */
+export const LIBRARY_EXTRA_SUBTOPICS: LibrarySubtopic[] = [
+  { id: "polity.separation_of_powers", label: "Separation of powers, dispute redressal, legislature-executive-judiciary friction", angles: ["judgments", "events", "committees"], sources: ["sci.gov.in", "scobserver.in", "livelaw.in", "prsindia.org", "sansad.in"], reviewed: false, paper: "GS2", topic: "Polity and Constitution" },
+  { id: "polity.regulators", label: "Statutory and regulatory bodies (SEBI, TRAI, CCI, FSSAI, NHRC, tribunals)", angles: ["institutions", "legislation", "judgments", "data_reports"], sources: ["sebi.gov.in", "trai.gov.in", "cci.gov.in", "fssai.gov.in", "nhrc.nic.in", "prsindia.org", "livelaw.in"], reviewed: false, paper: "GS2", topic: "Polity and Constitution" },
+  { id: "economy.investment_models", label: "Investment models: PPP, HAM, InvITs, asset monetisation, FDI", angles: ["schemes", "data_reports", "committees"], sources: ["niti.gov.in", "dea.gov.in", "dipam.gov.in", "investindia.gov.in", "dpiit.gov.in", "pppinindia.gov.in", "livemint.com"], reviewed: false, paper: "GS3", topic: "Economy" },
+  { id: "ethics.case_examples", label: "Real-life examples of integrity, ethical dilemmas and their failures in public life (for case studies)", angles: ["events", "judgments", "committees"], sources: ["cvc.gov.in", "darpg.gov.in", "sci.gov.in", "livelaw.in", "lokpal.gov.in"], reviewed: false, paper: "GS4", topic: "Ethics" },
+];
+
+/** Every subtopic the library tags and sweeps: the research taxonomy plus the extras. */
+export function librarySubtopics(): LibrarySubtopic[] {
+  return [...allSubtopics(), ...LIBRARY_EXTRA_SUBTOPICS];
+}
 
 export const ANGLES: Angle[] = [
   "legislation",
@@ -108,7 +133,7 @@ export type Placement = {
 
 /** Paper, syllabus domain and label for a subtopic; undefined if the id is unknown or unmapped. */
 export function placeSubtopic(subtopicId: string): Placement | undefined {
-  const st = allSubtopics().find((s) => s.id === subtopicId);
+  const st = librarySubtopics().find((s) => s.id === subtopicId);
   const domainId = SUBTOPIC_DOMAIN[subtopicId];
   const domain = SYLLABUS.find((d) => d.id === domainId && d.paper === st?.paper);
   if (!st || !domain) return undefined;
@@ -120,7 +145,7 @@ export function placeSubtopic(subtopicId: string): Placement | undefined {
  * topics, and under it the current affairs subtopics that belong to it.
  */
 export function hierarchyForPrompt(): string {
-  const subs = allSubtopics();
+  const subs = librarySubtopics();
   return SYLLABUS.map((d) => {
     const mine = subs.filter((s) => SUBTOPIC_DOMAIN[s.id] === d.id && s.paper === d.paper);
     if (mine.length === 0) return null;

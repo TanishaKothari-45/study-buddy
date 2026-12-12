@@ -259,6 +259,8 @@ export default defineSchema({
   caShadowReviews: defineTable({
     evaluationId: v.id("evaluations"),
     at: v.number(),
+    /** Judge model; weekly Opus spot-checks re-judge pairs Flash already judged. */
+    judge: v.optional(v.string()),
     identical: v.boolean(),
     webOverall: v.optional(v.number()),
     libraryOverall: v.optional(v.number()),
@@ -270,7 +272,9 @@ export default defineSchema({
     libraryFindings: v.number(),
     webSearches: v.number(),
     webSearchesNeeded: v.number(),
-  }).index("by_at", ["at"]),
+  })
+    .index("by_at", ["at"])
+    .index("by_evaluation", ["evaluationId"]),
 
   /** One row per intake run: what it read, kept and spent. */
   caRuns: defineTable({
