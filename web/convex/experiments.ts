@@ -1029,6 +1029,8 @@ export const compareGeminiSearch = internalAction({
         "",
         `Gemini's searches: ${(r.gemini?.queries_run ?? []).join(" | ")}`,
         "",
+        `Gemini note: ${r.gemini?.note ?? ""}`,
+        "",
         `Gemini's sources: ${(r.gemini?.sources_seen ?? []).map((x) => x.title).join(", ")}`,
         "",
         "</details>",

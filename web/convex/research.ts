@@ -279,6 +279,7 @@ function geminiSearchSystemPrompt(today: string, maxFindings: number, maxMustUse
 2. International and research bodies: UN agencies, World Bank, IMF, WTO, other multilateral bodies, recognised think tanks and research institutes, peer-reviewed journals.
 3. Reputed national and international news: for example The Hindu, Indian Express, Hindustan Times, Mint, Business Standard, Economic Times, Down To Earth, BBC, Reuters. Use news to find and date a development; where it reports an official document or data release, prefer that original if you can find it.
 ${paper && paperHint[paper] ? `For ${paperHint[paper]}\n` : ""}${subtopicSources.length ? `Sites that often carry this subtopic (examples, not a limit): ${subtopicSources.join(", ")}.\n` : ""}Write natural queries from the plan; adding the name of the body most likely to publish the development (for example "RBI", "UNODC report") is fine. Do not limit queries to particular sites.
+Always run a Google Search for each planned query before writing; never write findings from memory.
 Avoid coaching-institute and exam-prep sites, blogs, content farms, aggregators that copy other outlets, social media, and opinion pieces presented as fact. If only such a source has a fact, find the original or leave the fact out.
 For url, give the real page address of the source.`,
     );
@@ -573,6 +574,8 @@ ${planForSearch}`,
     let gOut = 0;
     let gSearches = 0;
     let chunkCount = 0;
+    let noSearchRetries = 0;
+    const anglesWithoutSearch: string[] = [];
     const redirectToReal = new Map<string, string>();
     const resolve = async (uri: string) => {
       if (!uri || redirectToReal.has(uri)) return;
@@ -588,14 +591,32 @@ ${planForSearch}`,
       plan.angles.map(async (a) => {
         const line = `- ${JOB_LABEL[a.job ?? "extra"]} · ${ANGLE_LABELS[a.angle] ?? a.angle} · dimension: ${a.dimension ?? "?"}${a.student_line ? ` · student wrote: "${a.student_line}"` : ""}. ${a.why}\n  queries: ${a.queries.map((q) => `"${q}"`).join(", ")}`;
         try {
-          const res = await ai.models.generateContent({
-            model: gModel,
-            contents: [{ role: "user", parts: [{ text: `${header}\nResearch plan (this call covers ONE angle; search every query listed):\n${line}` }] }],
-            config: {
-              systemInstruction: geminiSearchSystemPrompt(today, 2, perAngleMustUse, a.queries.length * 2, planOut.paper ?? opts.gsPaper ?? undefined, sourcesFor(plan.subtopic_id)),
-              tools: [{ googleSearch: {} }],
-            },
-          });
+          const ask = (extra: string) =>
+            ai.models.generateContent({
+              model: gModel,
+              contents: [{ role: "user", parts: [{ text: `${header}\nResearch plan (this call covers ONE angle; search every query listed):\n${line}${extra}` }] }],
+              config: {
+                systemInstruction: geminiSearchSystemPrompt(today, 2, perAngleMustUse, a.queries.length * 2, planOut.paper ?? opts.gsPaper ?? undefined, sourcesFor(plan.subtopic_id)),
+                tools: [{ googleSearch: {} }],
+              },
+            });
+          let res = await ask("");
+          // Gemini sometimes answers from memory without searching. Ask once more; if it still
+          // didn't search, drop this angle's findings rather than keep unsourced facts.
+          if (!(res.candidates?.[0]?.groundingMetadata?.webSearchQueries?.length ?? 0)) {
+            const first = res.usageMetadata;
+            gIn += (first?.promptTokenCount ?? 0) + (first?.toolUsePromptTokenCount ?? 0);
+            gOut += (first?.candidatesTokenCount ?? 0) + (first?.thoughtsTokenCount ?? 0);
+            noSearchRetries++;
+            res = await ask("\n\nYou did not search last time. Run a Google Search for each query above first, then write findings only from what the searches return. Never write findings from memory.");
+            if (!(res.candidates?.[0]?.groundingMetadata?.webSearchQueries?.length ?? 0)) {
+              const u2 = res.usageMetadata;
+              gIn += (u2?.promptTokenCount ?? 0) + (u2?.toolUsePromptTokenCount ?? 0);
+              gOut += (u2?.candidatesTokenCount ?? 0) + (u2?.thoughtsTokenCount ?? 0);
+              anglesWithoutSearch.push(a.dimension ?? a.angle);
+              return [] as ResearchFinding[];
+            }
+          }
           const u = res.usageMetadata;
           gIn += (u?.promptTokenCount ?? 0) + (u?.toolUsePromptTokenCount ?? 0);
           gOut += (u?.candidatesTokenCount ?? 0) + (u?.thoughtsTokenCount ?? 0);
@@ -659,7 +680,7 @@ ${planForSearch}`,
       sources_seen: [...seen.values()].slice(0, 40),
       marks: opts.marks ?? null,
       answer_points: opts.answerPoints,
-      note: `Gemini per-angle search: ${plan.angles.length} calls, ${gSearches} Google searches reported, ${chunkCount} grounding sources.`,
+      note: `Gemini per-angle search: ${plan.angles.length} angles, ${gSearches} Google searches, ${chunkCount} grounding sources, ${noSearchRetries} re-asked for not searching${anglesWithoutSearch.length ? `, dropped (never searched): ${anglesWithoutSearch.join("; ")}` : ""}.`,
       usage: { inputTokens: gIn, outputTokens: gOut, searches: gSearches },
     };
   }
