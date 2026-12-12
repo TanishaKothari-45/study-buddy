@@ -216,7 +216,7 @@ function Fold({
                 aria-expanded={open}
                 className="flex min-h-[48px] w-full items-center gap-2 px-4 py-3 text-left sm:px-6"
             >
-                <span className={cn("flex min-w-0 flex-1 items-center gap-2 text-xs font-semibold uppercase tracking-wide", labelClassName)}>{label}</span>
+                <span className={cn("flex min-w-0 flex-1 items-center gap-2 text-sm font-semibold", labelClassName)}>{label}</span>
                 <motion.span animate={{ rotate: open ? 180 : 0 }} transition={{ duration: 0.2 }}>
                     <ChevronDown className="h-4 w-4 text-ev-muted" />
                 </motion.span>
@@ -808,33 +808,12 @@ function VerdictLabel({ icon: Icon, tone, children }: { icon: typeof ThumbsUp; t
     );
 }
 
-/** Examiner's verdict: top line, score band, diagnosis, what worked, work on, mark boosters. */
-function VerdictCard({ verdict, strengths }: { verdict: AnyRecord; strengths: string[] }) {
-    const score: AnyRecord = verdict.score ?? {};
-    const hasScore = typeof score.from === "number" && typeof score.to === "number";
+/** The rest of the examiner's verdict: diagnosis, what worked, work on, mark boosters. */
+function VerdictBody({ verdict, strengths }: { verdict: AnyRecord; strengths: string[] }) {
     const workOn = asArray<string>(verdict.work_on);
     const boosters = asArray<AnyRecord>(verdict.mark_boosters);
     return (
-        <Fold
-            label={
-                <>
-                    <MessageSquareQuote className="h-4 w-4 text-ev-accent" /> Examiner&apos;s verdict
-                </>
-            }
-        >
-            {/* Top line and score side by side */}
-            <div className="flex items-start gap-4">
-                <div className="min-w-0 flex-1">
-                    <p className="text-base font-bold leading-snug text-ev-text sm:text-lg">{verdict.top_line}</p>
-                    {asText(score.why) && <p className="mt-1 text-sm text-ev-muted">{score.why}</p>}
-                </div>
-                {hasScore && (
-                    <div className="flex shrink-0 flex-col items-center gap-1">
-                        <ExaminerMark from={score.from} to={score.to} outOf={typeof score.out_of === "number" ? score.out_of : 10} />
-                        <p className="text-[11px] font-medium uppercase tracking-wide text-ev-muted">Likely score</p>
-                    </div>
-                )}
-            </div>
+        <>
             {asText(verdict.diagnosis) && <p className="mt-3 text-[15px] leading-relaxed text-ev-text/90">{verdict.diagnosis}</p>}
 
             <div className="mt-5 space-y-5 border-t border-ev-border pt-5">
@@ -887,7 +866,133 @@ function VerdictCard({ verdict, strengths }: { verdict: AnyRecord; strengths: st
                     </div>
                 )}
             </div>
-        </Fold>
+        </>
+    );
+}
+
+type Tally = { value: number; label: string; tone: "success" | "danger" | "warning" };
+
+/** One quiet line of counts, coloured only by its icons. Replaces the four coloured tiles. */
+function TallyLine({ items }: { items: Tally[] }) {
+    const icon = { success: CheckCircle2, danger: CircleX, warning: CircleAlert } as const;
+    const color = { success: "text-ev-success", danger: "text-ev-danger", warning: "text-ev-warning" } as const;
+    return (
+        <div role="list" className="flex flex-wrap gap-x-4 gap-y-1.5 text-sm text-ev-muted">
+            {items.map((t) => {
+                const Icon = icon[t.tone];
+                return (
+                    <div role="listitem" key={t.label} className="flex items-center gap-1.5">
+                        <Icon className={cn("h-4 w-4", color[t.tone])} aria-hidden />
+                        <span className="font-semibold tabular-nums text-ev-text">
+                            <CountUp value={t.value} />
+                        </span>
+                        {t.label.toLowerCase()}
+                    </div>
+                );
+            })}
+        </div>
+    );
+}
+
+/** The top of a report: the question, the habit, then the verdict with the pen-marked score.
+    One card, so the eye lands on the score and the top line first. */
+function ReportHero({
+    paper,
+    meta,
+    question,
+    tip,
+    verdict,
+    strengths,
+    tally,
+}: {
+    paper: string;
+    meta: string[];
+    question: string;
+    tip: string;
+    verdict: AnyRecord;
+    strengths: string[];
+    tally: Tally[];
+}) {
+    const score: AnyRecord = verdict.score ?? {};
+    const hasScore = typeof score.from === "number" && typeof score.to === "number";
+    const [more, setMore] = useState(true);
+    return (
+        <section className="overflow-hidden rounded-3xl border border-ev-border bg-ev-surface shadow-sm">
+            {/* Question */}
+            <div className="px-4 pt-4 sm:px-6 sm:pt-6">
+                {(paper || meta.length > 0) && (
+                    <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ev-muted">
+                        {paper && <span className="rounded-md bg-ev-accent/10 px-1.5 py-0.5 font-semibold text-ev-accent">{paper}</span>}
+                        {meta.map((m, i) => (
+                            <span key={i}>{m}</span>
+                        ))}
+                    </p>
+                )}
+                <h2 className="mt-2 text-[15px] font-medium leading-snug text-ev-text/85 sm:text-base">{question}</h2>
+            </div>
+
+            {/* Habit: a sticky note between the question and the verdict */}
+            {tip && (
+                <div className="mx-4 mt-4 flex gap-2.5 rounded-r-xl border-l-4 bg-ev-accent/[0.07] px-3 py-2.5 sm:mx-6" style={{ borderLeftColor: "hsl(var(--accent))" }}>
+                    <Lightbulb className="mt-0.5 h-4 w-4 shrink-0 text-ev-accent" aria-hidden />
+                    <p className="text-[13px] leading-relaxed text-ev-text sm:text-sm">
+                        <span className="font-semibold text-ev-accent">Habit for your next answer: </span>
+                        {tip}
+                    </p>
+                </div>
+            )}
+
+            {/* Verdict: the one loud thing on the page */}
+            <div className="mt-4 border-t border-ev-border px-4 pt-4 sm:px-6 sm:pt-5">
+                <div className="flex items-start gap-3 sm:gap-5">
+                    <p className="min-w-0 flex-1 text-lg font-bold leading-snug tracking-tight text-ev-text sm:text-xl">{verdict.top_line}</p>
+                    {hasScore && (
+                        <div className="flex shrink-0 flex-col items-center">
+                            <ExaminerMark from={score.from} to={score.to} outOf={typeof score.out_of === "number" ? score.out_of : 10} />
+                            <p className="text-xs text-ev-muted">Likely score</p>
+                        </div>
+                    )}
+                </div>
+                {asText(score.why) && <p className="mt-2 text-sm leading-relaxed text-ev-muted">{score.why}</p>}
+                {tally.length > 0 && (
+                    <div className="mt-4">
+                        <TallyLine items={tally} />
+                    </div>
+                )}
+            </div>
+
+            {/* Examiner's notes, folded under the verdict */}
+            <div className="mt-4 border-t border-ev-border">
+                <button
+                    type="button"
+                    onClick={() => setMore((o) => !o)}
+                    aria-expanded={more}
+                    className="flex min-h-[48px] w-full items-center gap-2 px-4 text-left text-sm font-semibold text-ev-text transition-colors hover:bg-ev-subtle/60 sm:px-6"
+                >
+                    <MessageSquareQuote className="h-4 w-4 text-ev-accent" aria-hidden />
+                    <span className="flex-1">Examiner&apos;s notes</span>
+                    <motion.span animate={{ rotate: more ? 180 : 0 }} transition={{ duration: 0.2 }}>
+                        <ChevronDown className="h-4 w-4 text-ev-muted" />
+                    </motion.span>
+                </button>
+                <AnimatePresence initial={false}>
+                    {more && (
+                        <motion.div
+                            key="notes"
+                            initial={{ height: 0, opacity: 0 }}
+                            animate={{ height: "auto", opacity: 1 }}
+                            exit={{ height: 0, opacity: 0 }}
+                            transition={{ duration: 0.25, ease: "easeInOut" }}
+                            className="overflow-hidden"
+                        >
+                            <div className="px-4 pb-5 sm:px-6 sm:pb-6 [&>*:first-child]:mt-0">
+                                <VerdictBody verdict={verdict} strengths={strengths} />
+                            </div>
+                        </motion.div>
+                    )}
+                </AnimatePresence>
+            </div>
+        </section>
     );
 }
 
@@ -1019,7 +1124,8 @@ export function EvaluationReport({ result }: { result: AnyRecord }) {
             variants={{ show: { transition: { staggerChildren: 0.07 } } }}
             className="space-y-4"
         >
-            {/* Summary */}
+            {/* Summary (older evaluations without a verdict) */}
+            {!verdict && (
             <motion.div variants={item}>
             <Fold
                 label={
@@ -1068,24 +1174,42 @@ export function EvaluationReport({ result }: { result: AnyRecord }) {
             </div>
             </Fold>
             </motion.div>
+            )}
 
-            {/* Verdict: one card for new evaluations, the older cards otherwise */}
+            {/* Verdict: one hero card for new evaluations, the older cards otherwise */}
             {verdict ? (
                 <motion.div variants={item} className="space-y-4">
-                    {asText(fb.strategy_tip) && (
-                        <Fold
-                            className="border-ev-accent/25 bg-ev-accent/10"
-                            labelClassName="text-ev-accent"
-                            label={
-                                <>
-                                    <Lightbulb className="h-4 w-4" /> Habit for your next answer
-                                </>
-                            }
-                        >
-                            <p className="text-sm leading-relaxed text-ev-text">{fb.strategy_tip}</p>
-                        </Fold>
-                    )}
-                    <VerdictCard verdict={verdict} strengths={strengths} />
+                    <ReportHero
+                        paper={asText(id.gs_paper)}
+                        meta={[
+                            prettyLabel(id.subject_domain || id.primary_domain),
+                            ...secondary.map((x: string) => prettyLabel(x)),
+                            result.marks ? `${result.marks} marks` : "",
+                            result.word_count
+                                ? result.words_written
+                                    ? `≈${result.words_written} of ${result.word_count} words`
+                                    : `${result.word_count}-word limit`
+                                : "",
+                        ].filter(Boolean)}
+                        question={result.question || "Question read from your answer sheet"}
+                        tip={asText(fb.strategy_tip)}
+                        verdict={verdict}
+                        strengths={strengths}
+                        tally={
+                            merged
+                                ? [
+                                      { value: strengths.length, label: "Strengths", tone: "success" },
+                                      { value: criticalCount, label: "Critical", tone: "danger" },
+                                      { value: missingCount, label: "Missing", tone: "danger" },
+                                      { value: weakCount, label: "Weak", tone: "warning" },
+                                  ]
+                                : [
+                                      { value: strengths.length, label: "Strengths", tone: "success" },
+                                      { value: gaps.length, label: "Critical gaps", tone: "danger" },
+                                      { value: highCount, label: "High-severity notes", tone: "warning" },
+                                  ]
+                        }
+                    />
                     {merged && !fullReview && <TopFixesCard items={[...top]} onShowAll={() => setFullReview(true)} />}
                 </motion.div>
             ) : (
