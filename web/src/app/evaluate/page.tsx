@@ -374,34 +374,17 @@ function EvaluatePageInner() {
                             data-ready={!running && files.length > 0 && !!gsPaper && !!marks}
                             className="ev-cta flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-ev-accent text-sm font-semibold text-white shadow-sm transition-colors hover:bg-ev-accent-hover disabled:cursor-not-allowed disabled:opacity-50"
                         >
-                            <AnimatePresence mode="wait" initial={false}>
-                                {running ? (
-                                    <motion.span
-                                        key="running"
-                                        initial={{ opacity: 0, y: 10 }}
-                                        animate={{ opacity: 1, y: 0 }}
-                                        exit={{ opacity: 0, y: -10 }}
-                                        transition={{ duration: 0.18 }}
-                                        className="flex items-center gap-2"
-                                    >
-                                        <Loader2 className="h-4 w-4 animate-spin" /> Evaluating…
-                                    </motion.span>
-                                ) : (
-                                    <motion.span
-                                        key="idle"
-                                        initial={{ opacity: 0, y: 10 }}
-                                        animate={{ opacity: 1, y: 0 }}
-                                        exit={{ opacity: 0, y: -10 }}
-                                        transition={{ duration: 0.18 }}
-                                    >
-                                        {files.length > 0 && (!gsPaper || !marks)
-                                            ? "Pick the GS paper and marks"
-                                            : mode === "batch"
-                                              ? "Evaluate all answers"
-                                              : "Evaluate answer"}
-                                    </motion.span>
-                                )}
-                            </AnimatePresence>
+                            {running ? (
+                                <>
+                                    <Loader2 className="h-4 w-4 animate-spin" /> Evaluating…
+                                </>
+                            ) : files.length > 0 && (!gsPaper || !marks) ? (
+                                "Pick the GS paper and marks"
+                            ) : mode === "batch" ? (
+                                "Evaluate all answers"
+                            ) : (
+                                "Evaluate answer"
+                            )}
                         </motion.button>
                         {files.length > 0 && !running && (
                             <p className="mt-2 text-center text-xs text-ev-muted sm:hidden">

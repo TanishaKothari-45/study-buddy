@@ -22,7 +22,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { blueprintLines, idealFor } from "@/lib/blueprintLines";
-import { CountUp, ExaminerMark, Highlight } from "@/components/evaluate/motion";
+import { ExaminerMark, Highlight } from "@/components/evaluate/motion";
 import { MarginNote, PhotoStrip, usePhotoBox } from "@/components/evaluate/PhotoStrip";
 import { quoteFromWhere } from "@convex/evaluation/lineBoxes";
 import { CheckedCopy } from "@/components/evaluate/CheckedCopy";
@@ -107,9 +107,7 @@ function Stat({ value, label, tone }: { value: number; label: string; tone: "suc
     }[tone];
     return (
         <div className={cn("rounded-xl px-3 py-2.5 sm:px-4 sm:py-3", toneClass)}>
-            <p className="text-2xl font-semibold tabular-nums">
-                <CountUp value={value} />
-            </p>
+            <p className="text-2xl font-semibold tabular-nums">{value}</p>
             <p className="text-[11px] font-medium leading-tight opacity-80 sm:text-xs">{label}</p>
         </div>
     );
@@ -883,9 +881,7 @@ function TallyLine({ items }: { items: Tally[] }) {
                 return (
                     <div role="listitem" key={t.label} className="flex items-center gap-1.5">
                         <Icon className={cn("h-4 w-4", color[t.tone])} aria-hidden />
-                        <span className="font-semibold tabular-nums text-ev-text">
-                            <CountUp value={t.value} />
-                        </span>
+                        <span className="font-semibold tabular-nums text-ev-text">{t.value}</span>
                         {t.label.toLowerCase()}
                     </div>
                 );
