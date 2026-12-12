@@ -194,7 +194,7 @@ export default defineSchema({
 
   /**
    * Current affairs library: one card per kept item (convex/library/). A card is a
-   * 2-3 line summary plus the exact facts, status, date and official link, tagged
+   * one-line gist, a summary (up to ~120 words) plus the exact facts, status, date and link, tagged
    * paper → syllabus domain → syllabus topic → current affairs subtopic → angle.
    */
   caItems: defineTable({
@@ -205,6 +205,8 @@ export default defineSchema({
     /** Date of the release or event on the page, YYYY-MM-DD. */
     publishedOn: v.string(),
     kind: v.string(),
+    /** One sentence on the exact point; what search matches on. */
+    gist: v.optional(v.string()),
     summary: v.string(),
     keyFacts: v.array(v.string()),
     /** Status as on publishedOn: proposed, introduced, passed, in force, launched, ... */
@@ -245,6 +247,30 @@ export default defineSchema({
     reason: v.optional(v.string()),
     seenAt: v.number(),
   }).index("by_url", ["url"]),
+
+  /** Small key/value state for the intake jobs (last sweep per subtopic, PIB backfill cursor). */
+  caState: defineTable({
+    key: v.string(),
+    at: v.number(),
+    num: v.optional(v.number()),
+  }).index("by_key", ["key"]),
+
+  /** Nightly blind comparison (Opus) of the web result vs the library-first version of real answers. */
+  caShadowReviews: defineTable({
+    evaluationId: v.id("evaluations"),
+    at: v.number(),
+    identical: v.boolean(),
+    webOverall: v.optional(v.number()),
+    libraryOverall: v.optional(v.number()),
+    webAccuracy: v.optional(v.number()),
+    libraryAccuracy: v.optional(v.number()),
+    best: v.string(),
+    summary: v.optional(v.string()),
+    libraryProblems: v.optional(v.array(v.string())),
+    libraryFindings: v.number(),
+    webSearches: v.number(),
+    webSearchesNeeded: v.number(),
+  }).index("by_at", ["at"]),
 
   /** One row per intake run: what it read, kept and spent. */
   caRuns: defineTable({

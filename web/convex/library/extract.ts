@@ -74,8 +74,9 @@ KEEP an item if a Mains answer could use it:
 SKIP an item if it has no new decision, figure or outcome: greetings, award ceremonies, inaugurations without new facts, speeches that only restate known positions, routine meetings, visits without an outcome, recruitment, tenders, routine auctions and market operations, local events.
 
 WRITING THE CARD (only if you keep it)
-- summary: 2-3 short sentences in plain English. Say what happened, the most important exact figures, and why it matters for governance, the economy or society. A student should understand it without opening the page.
-- key_facts: up to 5 short facts copied exactly from the page: figures with their units and year, names of laws, bodies and schemes, dates. Never round or convert a number.
+- gist: one sentence (under 30 words) saying exactly what this item is about: the specific point, not just the topic. Search matches on it.
+- summary: up to 120 words in plain English, written from the whole page. Say what happened, the key provisions or findings with their exact figures, who is responsible, and why it matters for governance, the economy or society. A student should understand it without opening the page.
+- key_facts: up to 8 short facts copied exactly from the page: figures with their units and year, names of laws, bodies and schemes, dates. Never round or convert a number.
 - Use ONLY what the page says. Never add facts, figures, background or dates from memory. If the page does not give a figure, leave it out.
 - status: the status on the page's date (for example a bill "introduced", a scheme "launched", a report "released", a ruling "ruled"). Use "not applicable" if none fits.
 - published_on: the page's release date as YYYY-MM-DD.
@@ -96,6 +97,7 @@ function cardSchema() {
       keep: { type: "boolean" },
       skip_reason: { type: "string" },
       kind: { type: "string", enum: [...KINDS] },
+      gist: { type: "string" },
       summary: { type: "string" },
       key_facts: { type: "array", items: { type: "string" } },
       status: { type: "string", enum: [...STATUSES] },
@@ -105,7 +107,7 @@ function cardSchema() {
       topic_number: { type: "integer" },
       angle: { type: "string", enum: ANGLES },
     },
-    required: ["keep", "skip_reason", "kind", "summary", "key_facts", "status", "published_on", "track_name", "subtopic", "topic_number", "angle"],
+    required: ["keep", "skip_reason", "kind", "gist", "summary", "key_facts", "status", "published_on", "track_name", "subtopic", "topic_number", "angle"],
     additionalProperties: false,
   };
 }
@@ -116,6 +118,7 @@ export type Page = { url: string; title: string; text: string; publishedOn?: str
 
 export type Card = {
   kind: string;
+  gist: string;
   summary: string;
   keyFacts: string[];
   status: string;
@@ -148,7 +151,7 @@ export async function writeCard(apiKey: string, page: Page): Promise<CardResult>
   const body = page.text.length > MAX_PAGE_CHARS ? `${page.text.slice(0, MAX_PAGE_CHARS)}\n[page cut here]` : page.text;
   const msg = await client.messages.create({
     model,
-    max_tokens: 1500,
+    max_tokens: 2500,
     system: [{ type: "text", text: systemPrompt(), cache_control: { type: "ephemeral" } }],
     output_config: { format: { type: "json_schema", schema: cardSchema() } },
     messages: [
@@ -165,54 +168,127 @@ export async function writeCard(apiKey: string, page: Page): Promise<CardResult>
     .filter((b): b is Anthropic.TextBlock => b.type === "text")
     .map((b) => b.text)
     .join("");
-  const out = JSON.parse(text) as {
-    keep: boolean;
-    skip_reason: string;
-    kind: string;
-    summary: string;
-    key_facts: string[];
-    status: string;
-    published_on: string;
-    track_name: string;
-    subtopic: string;
-    topic_number: number;
-    angle: string;
-  };
+  const out = JSON.parse(text) as RawCard & { keep: boolean; skip_reason: string };
   const base = { model: msg.model, inputTokens, outputTokens };
   if (!out.keep) return { keep: false, reason: out.skip_reason || "not useful", ...base };
+  const mapped = toCard(out, page.publishedOn);
+  if (typeof mapped === "string") return { keep: false, reason: mapped, ...base };
+  return { keep: true, card: mapped, ...base };
+}
+
+type RawCard = {
+  kind: string;
+  gist: string;
+  summary: string;
+  key_facts: string[];
+  status: string;
+  published_on: string;
+  track_name: string;
+  subtopic: string;
+  topic_number: number;
+  angle: string;
+};
+
+const isIsoDate = (s: string | undefined) => /^\d{4}-\d{2}-\d{2}$/.test(s ?? "");
+
+/** Model output → card, or the reason it can't be used. */
+function toCard(out: RawCard, knownDate?: string, preferKnown = true): Card | string {
   const place = placeSubtopic(out.subtopic);
-  if (!place) return { keep: false, reason: `unknown subtopic ${out.subtopic}`, ...base };
-  if (!out.summary.trim()) return { keep: false, reason: "empty summary", ...base };
+  if (!place) return `unknown subtopic ${out.subtopic}`;
+  if (!out.summary.trim()) return "empty summary";
   const topic = out.topic_number > 0 ? place.domain.topics[out.topic_number - 1] : undefined;
-  const publishedOn = /^\d{4}-\d{2}-\d{2}$/.test(page.publishedOn ?? "")
-    ? (page.publishedOn as string)
-    : /^\d{4}-\d{2}-\d{2}$/.test(out.published_on)
-      ? out.published_on
-      : new Date().toISOString().slice(0, 10);
+  const own = isIsoDate(out.published_on) ? out.published_on : undefined;
+  const known = isIsoDate(knownDate) ? knownDate : undefined;
+  const publishedOn = (preferKnown ? known ?? own : own ?? known) ?? new Date().toISOString().slice(0, 10);
   const trackName = out.track_name.trim() || undefined;
   return {
-    keep: true,
-    card: {
-      kind: out.kind,
-      summary: out.summary.trim(),
-      keyFacts: out.key_facts.map((f) => f.trim()).filter(Boolean).slice(0, 5),
-      status: out.status,
-      publishedOn,
-      trackName,
-      trackKey: trackName ? trackKeyOf(trackName) : undefined,
-      paper: place.paper,
-      domainId: place.domain.id,
-      topicId: topic?.id,
-      subtopicId: place.subtopicId,
-      angle: out.angle,
-    },
-    ...base,
+    kind: out.kind,
+    gist: (out.gist ?? "").trim(),
+    summary: out.summary.trim(),
+    keyFacts: out.key_facts.map((f) => f.trim()).filter(Boolean).slice(0, 8),
+    status: out.status,
+    publishedOn,
+    trackName,
+    trackKey: trackName ? trackKeyOf(trackName) : undefined,
+    paper: place.paper,
+    domainId: place.domain.id,
+    topicId: topic?.id,
+    subtopicId: place.subtopicId,
+    angle: out.angle,
   };
 }
 
-/** Text that represents a card in the vector index. */
-export function embedTextOf(title: string, card: Pick<Card, "summary" | "keyFacts" | "trackName">): string {
-  return [title, card.trackName, card.summary, ...card.keyFacts].filter(Boolean).join("\n");
+/**
+ * Long documents (a monthly current affairs booklet, an Economic Survey or
+ * Budget summary): one call per chunk returns one card per distinct item in it.
+ */
+export async function writeDocumentCards(
+  apiKey: string,
+  doc: { title: string; chunk: string; sourceName: string; publishedOn?: string; part: string },
+): Promise<{ cards: (Card & { title: string })[]; model: string; inputTokens: number; outputTokens: number }> {
+  const model = process.env.LIBRARY_MODEL || DEFAULT_LIBRARY_MODEL;
+  const client = new Anthropic({ apiKey });
+  const one = cardSchema();
+  const { keep: _k, skip_reason: _s, ...props } = one.properties;
+  const schema = {
+    type: "object",
+    properties: {
+      cards: {
+        type: "array",
+        items: {
+          type: "object",
+          properties: { title: { type: "string" }, ...props },
+          required: ["title", ...one.required.filter((r) => r !== "keep" && r !== "skip_reason")],
+          additionalProperties: false,
+        },
+      },
+    },
+    required: ["cards"],
+    additionalProperties: false,
+  };
+  const msg = await client.messages.create({
+    model,
+    max_tokens: 16000,
+    system: [
+      {
+        type: "text",
+        text: `${systemPrompt()}
+
+LONG DOCUMENTS
+This time you get one part of a long document (a monthly current affairs compilation, or a summary of the Economic Survey, Budget or a report). Write ONE card for EACH distinct item in this part that passes the KEEP rules (up to 10), each with a short title naming the item. Skip tables of contents, introductions, quizzes, practice questions and items cut off mid-way. If the part has no such item, return an empty list. When the document gives no date for an item, use the document's date. Write every summary in your own words; copy only the facts (figures, names, dates) exactly.`,
+        cache_control: { type: "ephemeral" },
+      },
+    ],
+    output_config: { format: { type: "json_schema", schema } },
+    messages: [
+      {
+        role: "user",
+        content: `DOCUMENT: ${doc.title} (${doc.sourceName})\nDOCUMENT DATE: ${doc.publishedOn ?? "not given"}\nPART: ${doc.part}\n\nTEXT:\n${doc.chunk}`,
+      },
+    ],
+  });
+  const text = msg.content
+    .filter((b): b is Anthropic.TextBlock => b.type === "text")
+    .map((b) => b.text)
+    .join("");
+  const out = JSON.parse(text) as { cards: (RawCard & { title: string })[] };
+  const cards: (Card & { title: string })[] = [];
+  for (const c of out.cards ?? []) {
+    const mapped = toCard(c, doc.publishedOn, false);
+    if (typeof mapped !== "string" && c.title.trim()) cards.push({ ...mapped, title: c.title.trim() });
+  }
+  return {
+    cards,
+    model: msg.model,
+    inputTokens: msg.usage.input_tokens + (msg.usage.cache_read_input_tokens ?? 0) + (msg.usage.cache_creation_input_tokens ?? 0),
+    outputTokens: msg.usage.output_tokens,
+  };
+}
+
+/** Text that represents a card in the vector index: short and on the point (long text blurs the match). */
+export function embedTextOf(title: string, card: Pick<Card, "gist" | "summary" | "keyFacts" | "trackName">): string {
+  const gist = card.gist || card.summary.split(/(?<=\.)\s/).slice(0, 2).join(" ");
+  return [title, card.trackName, gist, ...card.keyFacts.slice(0, 3)].filter(Boolean).join("\n");
 }
 
 function normalise(v: number[]): number[] {

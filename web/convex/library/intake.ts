@@ -18,8 +18,8 @@ import { v } from "convex/values";
 import { internalAction, type ActionCtx } from "../_generated/server";
 import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
-import { type Page, LIBRARY_PROMPT_VERSION, cleanKey, embed, embedTextOf, writeCard } from "./extract";
-import { type SourceTier, sourceById } from "./sources";
+import { type Page, LIBRARY_PROMPT_VERSION, cleanKey, embed, embedTextOf, writeCard, writeDocumentCards } from "./extract";
+import { type SourceTier, sourceById, tierOfHost } from "./sources";
 
 const UA = "Mozilla/5.0 (compatible; StudyBuddyLibrary/1.0)";
 const CONCURRENCY = 4;
@@ -28,7 +28,16 @@ const PER_RUN = 40;
 
 // ---------- small helpers ----------
 
-async function fetchText(url: string): Promise<string> {
+/** Cards older than this are not kept, unless they are a lasting reference. */
+export const KEEP_MONTHS = 24;
+export const LASTING_KINDS = new Set(["court judgment", "act", "report or index", "official data", "committee or commission"]);
+export function tooOld(publishedOn: string, kind: string): boolean {
+  const t = Date.parse(publishedOn);
+  if (Number.isNaN(t)) return false;
+  return Date.now() - t > KEEP_MONTHS * 30.5 * 86_400_000 && !LASTING_KINDS.has(kind);
+}
+
+export async function fetchText(url: string): Promise<string> {
   const res = await fetch(url, { headers: { "User-Agent": UA, Accept: "text/html,application/xml;q=0.9,*/*;q=0.8" }, signal: AbortSignal.timeout(30_000) });
   if (!res.ok) throw new Error(`${res.status} from ${url}`);
   return await res.text();
@@ -139,7 +148,7 @@ export function parsePrsBill(html: string): { timeline: string[]; ministry?: str
 }
 
 /** Run `fn` over `items`, at most `limit` at a time. */
-async function pool<T, R>(items: T[], limit: number, fn: (t: T) => Promise<R>): Promise<R[]> {
+export async function pool<T, R>(items: T[], limit: number, fn: (t: T) => Promise<R>): Promise<R[]> {
   const out: R[] = new Array(items.length);
   let next = 0;
   await Promise.all(
@@ -153,8 +162,8 @@ async function pool<T, R>(items: T[], limit: number, fn: (t: T) => Promise<R>): 
   return out;
 }
 
-type Tally = { kept: number; skipped: number; updated: number; errors: string[]; inputTokens: number; outputTokens: number };
-const newTally = (): Tally => ({ kept: 0, skipped: 0, updated: 0, errors: [], inputTokens: 0, outputTokens: 0 });
+export type Tally = { kept: number; skipped: number; updated: number; errors: string[]; inputTokens: number; outputTokens: number };
+export const newTally = (): Tally => ({ kept: 0, skipped: 0, updated: 0, errors: [], inputTokens: 0, outputTokens: 0 });
 
 function keys() {
   const anthropic = cleanKey(process.env.ANTHROPIC_API_KEY);
@@ -164,7 +173,7 @@ function keys() {
 }
 
 /** Card writer → embedding → save. Marks the URL seen either way. */
-async function processPage(
+export async function processPage(
   ctx: ActionCtx,
   tally: Tally,
   opts: { sourceId: string; tier: SourceTier; page: Page; listStatus?: string; replaces?: Id<"caItems">[] },
@@ -179,6 +188,11 @@ async function processPage(
       await ctx.runMutation(internal.library.data.markSeen, { url: opts.page.url, sourceId: opts.sourceId, kept: false, reason: r.reason.slice(0, 200) });
       return;
     }
+    if (tooOld(r.card.publishedOn, r.card.kind)) {
+      tally.skipped++;
+      await ctx.runMutation(internal.library.data.markSeen, { url: opts.page.url, sourceId: opts.sourceId, kept: false, reason: `older than ${KEEP_MONTHS} months` });
+      return;
+    }
     const [embedding] = await embed(gemini, [embedTextOf(opts.page.title, r.card)], "document");
     await ctx.runMutation(internal.library.data.insertItem, {
       sourceId: opts.sourceId,
@@ -187,6 +201,7 @@ async function processPage(
       title: opts.page.title.slice(0, 400),
       publishedOn: r.card.publishedOn,
       kind: r.card.kind,
+      gist: r.card.gist || undefined,
       summary: r.card.summary,
       keyFacts: r.card.keyFacts,
       status: r.card.status,
@@ -211,12 +226,12 @@ async function processPage(
   }
 }
 
-async function unseen(ctx: ActionCtx, urls: string[]): Promise<Set<string>> {
+export async function unseen(ctx: ActionCtx, urls: string[]): Promise<Set<string>> {
   const seen = new Set<string>(await ctx.runQuery(internal.library.data.seenUrls, { urls }));
   return new Set(urls.filter((u) => !seen.has(u)));
 }
 
-async function log(ctx: ActionCtx, sourceId: string, startedAt: number, listed: number, newItems: number, t: Tally) {
+export async function log(ctx: ActionCtx, sourceId: string, startedAt: number, listed: number, newItems: number, t: Tally) {
   await ctx.runMutation(internal.library.data.logRun, { sourceId, startedAt, listed, newItems, ...t });
   return { listed, new: newItems, kept: t.kept, skipped: t.skipped, updated: t.updated, errors: t.errors };
 }
@@ -262,8 +277,8 @@ export const runPib = internalAction({
  * Handles 150 ids per run and schedules the next run until `count` ids are done.
  */
 export const backfillPib = internalAction({
-  args: { fromPrid: v.number(), count: v.number() },
-  handler: async (ctx, { fromPrid, count }) => {
+  args: { fromPrid: v.number(), count: v.number(), auto: v.optional(v.boolean()) },
+  handler: async (ctx, { fromPrid, count, auto }) => {
     const startedAt = Date.now();
     const step = Math.min(150, count);
     const ids = Array.from({ length: step }, (_, i) => String(fromPrid - i));
@@ -273,8 +288,34 @@ export const backfillPib = internalAction({
     const pages = await pibPages(todo);
     for (const p of pages) if (!p.page) await ctx.runMutation(internal.library.data.markSeen, { url: pibUrl(p.prid), sourceId: "pib", kept: false, reason: p.reason });
     await pool(pages.filter((p) => p.page), CONCURRENCY, (p) => processPage(ctx, tally, { sourceId: "pib", tier: "official", page: p.page! }));
-    if (count > step) await ctx.scheduler.runAfter(0, internal.library.intake.backfillPib, { fromPrid: fromPrid - step, count: count - step });
+    // Automatic backfill stops for good once it reaches releases older than the window.
+    const cutoff = new Date(Date.now() - BACKFILL_MONTHS * 30.5 * 86_400_000).toISOString().slice(0, 10);
+    const reachedEnd = pages.some((p) => p.page?.publishedOn && p.page.publishedOn < cutoff);
+    if (auto && reachedEnd) await ctx.runMutation(internal.library.data.setState, { key: "pib_backfill", num: -1 });
+    else if (count > step) await ctx.scheduler.runAfter(0, internal.library.intake.backfillPib, { fromPrid: fromPrid - step, count: count - step, auto });
     return await log(ctx, "pib_backfill", startedAt, ids.length, pages.filter((p) => p.page).length, tally);
+  },
+});
+
+/** How far back the automatic PIB backfill goes. */
+const BACKFILL_MONTHS = 12;
+/** Release ids walked per night by the automatic backfill. */
+const BACKFILL_PER_NIGHT = 1500;
+
+/**
+ * Nightly: fills past PIB releases, 1,500 ids a night, going back from the
+ * newest release the live feed has seen, until it reaches 12 months back.
+ */
+export const autoBackfillPib = internalAction({
+  args: {},
+  handler: async (ctx) => {
+    const state = await ctx.runQuery(internal.library.data.getState, { key: "pib_backfill" });
+    if (state?.num === -1) return { done: true };
+    const start = state?.num ?? (await ctx.runQuery(internal.library.data.maxPibPrid, {}));
+    if (!start) return { waiting: "no PIB release seen yet" };
+    await ctx.runMutation(internal.library.data.setState, { key: "pib_backfill", num: start - BACKFILL_PER_NIGHT });
+    await ctx.scheduler.runAfter(0, internal.library.intake.backfillPib, { fromPrid: start, count: BACKFILL_PER_NIGHT, auto: true });
+    return { from: start };
   },
 });
 
@@ -404,5 +445,91 @@ export const ingestText = internalAction({
     const tally = newTally();
     await processPage(ctx, tally, { sourceId: sid, tier: src?.tier ?? "official", page: { url: a.url, title: a.title, text: a.text, publishedOn: a.publishedOn, sourceName: src?.name ?? "added by hand" } });
     return await log(ctx, sid, startedAt, 1, 1, tally);
+  },
+});
+
+/** Split long text into parts of about `size` characters at paragraph breaks. */
+export function chunkText(text: string, size = 7000): string[] {
+  const paras = text.split(/\n+/);
+  const out: string[] = [];
+  let cur = "";
+  for (const p of paras) {
+    if (cur.length + p.length + 1 > size && cur.length > 0) {
+      out.push(cur);
+      cur = "";
+    }
+    if (p.length > size) {
+      for (let i = 0; i < p.length; i += size) out.push(p.slice(i, i + size));
+    } else cur += (cur ? "\n" : "") + p;
+  }
+  if (cur.trim()) out.push(cur);
+  return out;
+}
+
+/**
+ * A long document (Vision monthly booklet, Economic Survey or Budget summary,
+ * a report summary): split into parts, one card per item in each part.
+ * Runs 4 parts per action and hands the rest to the next run.
+ */
+export const ingestDocument = internalAction({
+  args: { url: v.string(), title: v.string(), text: v.string(), sourceId: v.string(), publishedOn: v.optional(v.string()), force: v.optional(v.boolean()) },
+  handler: async (ctx, a) => {
+    if (!a.force && (await unseen(ctx, [a.url])).size === 0) return { skipped: "document already ingested" };
+    const chunks = chunkText(a.text);
+    await ctx.runMutation(internal.library.data.markSeen, { url: a.url, sourceId: a.sourceId, kept: true });
+    await ctx.scheduler.runAfter(0, internal.library.intake.ingestDocumentParts, { url: a.url, title: a.title, chunks, from: 0, sourceId: a.sourceId, publishedOn: a.publishedOn });
+    return { parts: chunks.length };
+  },
+});
+
+export const ingestDocumentParts = internalAction({
+  args: { url: v.string(), title: v.string(), chunks: v.array(v.string()), from: v.number(), sourceId: v.string(), publishedOn: v.optional(v.string()) },
+  handler: async (ctx, a) => {
+    const startedAt = Date.now();
+    const { anthropic, gemini } = keys();
+    const src = sourceById(a.sourceId);
+    const tier = src?.tier ?? tierOfHost(a.url);
+    const tally = newTally();
+    const parts = a.chunks.slice(a.from, a.from + 4);
+    await pool(parts.map((chunk, i) => ({ chunk, idx: a.from + i })), 4, async ({ chunk, idx }) => {
+      try {
+        const r = await writeDocumentCards(anthropic, { title: a.title, chunk, sourceName: src?.name ?? a.title, publishedOn: a.publishedOn, part: `${idx + 1} of ${a.chunks.length}` });
+        tally.inputTokens += r.inputTokens;
+        tally.outputTokens += r.outputTokens;
+        const cards = r.cards.filter((c) => !tooOld(c.publishedOn, c.kind));
+        tally.skipped += r.cards.length - cards.length;
+        const vectors = await embed(gemini, cards.map((c) => embedTextOf(c.title, c)), "document");
+        for (const [j, c] of cards.entries()) {
+          await ctx.runMutation(internal.library.data.insertItem, {
+            sourceId: a.sourceId,
+            sourceTier: tier,
+            url: `${a.url}#part-${idx + 1}-${j + 1}`,
+            title: c.title.slice(0, 400),
+            publishedOn: c.publishedOn,
+            kind: c.kind,
+            gist: c.gist || undefined,
+            summary: c.summary,
+            keyFacts: c.keyFacts,
+            status: c.status,
+            trackKey: c.trackKey,
+            trackName: c.trackName,
+            paper: c.paper,
+            domainId: c.domainId,
+            topicId: c.topicId,
+            subtopicId: c.subtopicId,
+            angle: c.angle,
+            embedding: vectors[j],
+            model: r.model,
+            promptVersion: LIBRARY_PROMPT_VERSION,
+          });
+          tally.kept++;
+        }
+      } catch (err) {
+        tally.errors.push(`part ${idx + 1}: ${err instanceof Error ? err.message.slice(0, 200) : String(err)}`);
+      }
+    });
+    const next = a.from + parts.length;
+    if (next < a.chunks.length) await ctx.scheduler.runAfter(0, internal.library.intake.ingestDocumentParts, { ...a, from: next });
+    return await log(ctx, a.sourceId, startedAt, a.chunks.length, parts.length, tally);
   },
 });

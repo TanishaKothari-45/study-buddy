@@ -2,10 +2,9 @@
  * Where the current affairs library gets its items, subject by subject, and
  * how often each source is read.
  *
- * `live: true` sources have an intake job in convex/library/intake.ts and a
- * schedule in convex/crons.ts. The rest are the plan for later phases: they
- * are listed here so the whole source map lives in one place, and switch on
- * one at a time once the first pipeline passes the blind test.
+ * Every source here is live: intake jobs are in convex/library/intake.ts and
+ * discovery.ts, schedules in convex/crons.ts (Vision: a GitHub Action).
+ * To add a site for a subject, add it to EXTRA_SOURCES in discovery.ts.
  *
  * Tier decides which card wins when two cover the same thing:
  * official (government, regulators, courts, Parliament) > research
@@ -75,36 +74,27 @@ export const SOURCES: SourceDef[] = [
     live: true,
   },
 
-  // ---- Phase 2: reference material (loaded once a year, plus updates) ----
+  // ---- Every subject: weekly sweep of trusted sites (library/discovery.ts) ----
   {
-    id: "prs_budget_survey",
-    name: "PRS summaries of the Union Budget and Economic Survey",
-    tier: "research",
-    subjects: ["economy"],
-    method: "manual",
-    url: "https://prsindia.org/budgets/parliament",
-    schedule: "every February, after the Budget",
-    live: false,
-  },
-  {
-    id: "landmark_judgments",
-    name: "Landmark Supreme Court judgments (one-line holding, year, Article)",
+    id: "sweep",
+    name: "Weekly sweep of each subtopic's trusted sites (68 subtopics, one group of subjects a day)",
     tier: "official",
-    subjects: ["polity", "governance", "ethics"],
-    method: "manual",
-    url: "https://www.sci.gov.in",
-    schedule: "once, then new landmark rulings as they come",
-    live: false,
-  },
-  {
-    id: "nfhs_reports",
-    name: "Big national surveys (NFHS, PLFS, HCES, ISFR, SRS)",
-    tier: "official",
-    subjects: ["governance", "society", "economy", "environment"],
-    method: "manual",
+    subjects: ["art_culture", "history", "society", "geography", "polity", "governance", "ir", "ethics", "economy", "agriculture", "environment", "disaster", "science_tech", "internal_security"],
+    method: "listing",
     url: "",
-    schedule: "when a new round is released",
-    live: false,
+    schedule: "Sun GS1 · Mon polity+governance · Tue IR+ethics · Wed economy+agriculture · Thu environment+disaster · Fri S&T+security (all 3:30 AM IST next day); first sweep of a subtopic looks back 12 months",
+    live: true,
+    note: "Sites per subtopic: evaluation/currentAffairsTaxonomy.ts plus EXTRA_SOURCES in discovery.ts. Tier is set per page from its site (tierOfHost).",
+  },
+  {
+    id: "reports",
+    name: "Major reports, indices, surveys, landmark judgments (per GS paper)",
+    tier: "official",
+    subjects: [],
+    method: "listing",
+    url: "",
+    schedule: "Saturdays, for each paper whose last report sweep is ~3 months old (first run looks back 12 months)",
+    live: true,
   },
   {
     id: "vision_monthly",
@@ -113,21 +103,44 @@ export const SOURCES: SourceDef[] = [
     subjects: ["polity", "governance", "economy", "ir", "environment", "science_tech", "internal_security", "society", "art_culture", "disaster", "ethics"],
     method: "pdf",
     url: "https://visionias.in/current-affairs/downloads/monthly-current-affairs-workbook",
-    schedule: "monthly on the 15th (needs a browser, so it runs as a GitHub Action, not in Convex)",
-    live: false,
+    schedule: "monthly on the 15th, GitHub Action (needs a browser); needs the CONVEX_DEPLOY_KEY repository secret",
+    live: true,
     note: "Rewritten in our own words; marked coaching; an official card on the same item always wins.",
   },
-
-  // ---- Phase 3: other subjects ----
-  { id: "mea", name: "Ministry of External Affairs: bilateral documents and briefings", tier: "official", subjects: ["ir"], method: "listing", url: "https://www.mea.gov.in", schedule: "daily", live: false },
-  { id: "moefcc", name: "Environment ministry and its bodies (MoEFCC, CPCB, FSI)", tier: "official", subjects: ["environment"], method: "listing", url: "https://moef.gov.in", schedule: "every 3 days", live: false },
-  { id: "ndma", name: "NDMA and IMD (disasters, heatwaves, cyclones)", tier: "official", subjects: ["disaster", "geography"], method: "listing", url: "https://ndma.gov.in", schedule: "every 3 days", live: false },
-  { id: "isro_dst", name: "ISRO, DST and DBT", tier: "official", subjects: ["science_tech"], method: "listing", url: "https://www.isro.gov.in", schedule: "every 3 days", live: false },
-  { id: "mha", name: "Home ministry (internal security, border management)", tier: "official", subjects: ["internal_security"], method: "listing", url: "https://www.mha.gov.in", schedule: "weekly", live: false },
-  { id: "un_reports", name: "Major global reports (UNEP, IPCC, UNDP HDR, World Bank, IMF WEO)", tier: "research", subjects: ["environment", "economy", "ir", "society"], method: "manual", url: "", schedule: "every 3 months: check what came out, load the summaries", live: false },
-  { id: "sc_judgments", name: "Supreme Court recent judgments", tier: "official", subjects: ["polity", "governance"], method: "listing", url: "https://www.sci.gov.in", schedule: "every 3 days", live: false },
+  {
+    id: "prs_budget_survey",
+    name: "Economic Survey and Union Budget summaries (PRS, PIB highlights)",
+    tier: "research",
+    subjects: ["economy"],
+    method: "manual",
+    url: "https://prsindia.org/budgets/parliament",
+    schedule: "every February: library/intake:ingestDocument with the summary text (the reports sweep also picks up PIB highlights)",
+    live: true,
+  },
 ];
 
 export function sourceById(id: string): SourceDef | undefined {
   return SOURCES.find((s) => s.id === id);
+}
+
+const COACHING = ["visionias.in", "drishtiias.com", "insightsonindia.com", "iasbaba.com", "forumias.com", "nextias.com", "byjus.com", "testbook.com", "jagranjosh.com", "adda247.com", "civilsdaily.com", "shankariasparliament.com", "vajiramandravi.com", "studyiq.com", "pwonlyias.com"];
+const RESEARCH = ["prsindia.org", "asercentre.org", "adrindia.org", "accountabilityindia.in", "orfonline.org", "idsa.in", "manoharparrikaridsa.org", "carnegieindia.org", "cseindia.org", "ceew.in", "teriin.org", "icrier.org", "nipfp.org.in", "brookings.edu", "iea.org", "icimod.org", "scobserver.in", "gatewayhouse.in"];
+const NEWS = ["downtoearth.org.in", "livelaw.in", "barandbench.com", "thehindu.com", "indianexpress.com", "livemint.com", "business-standard.com", "economictimes.indiatimes.com", "bbc.com", "reuters.com", "theprint.in", "newsonair.gov.in", "ddnews.gov.in"];
+
+/** Source tier for a page, from its host. */
+export function tierOfHost(urlOrHost: string): SourceTier {
+  let host = urlOrHost;
+  try {
+    host = new URL(urlOrHost).hostname;
+  } catch {
+    // already a host
+  }
+  host = host.toLowerCase().replace(/^www\./, "");
+  const is = (list: string[]) => list.some((d) => host === d || host.endsWith(`.${d}`));
+  if (is(COACHING)) return "coaching";
+  if (is(NEWS)) return "news";
+  if (is(RESEARCH)) return "research";
+  if (/\.(gov\.in|nic\.in|gov|int)$/.test(host) || /(^|\.)(un\.org|unep\.org|ipcc\.ch|worldbank\.org|imf\.org|wto\.org|fao\.org|unesco\.org|undp\.org|oecd\.org|wmo\.int|who\.int|rbi\.org\.in|sebi\.gov\.in|sansad\.in|eci\.gov\.in|isro\.gov\.in)$/.test(host))
+    return "official";
+  return "news";
 }

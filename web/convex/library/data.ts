@@ -44,6 +44,7 @@ export const itemArgs = {
   title: v.string(),
   publishedOn: v.string(),
   kind: v.string(),
+  gist: v.optional(v.string()),
   summary: v.string(),
   keyFacts: v.array(v.string()),
   status: v.string(),
@@ -171,6 +172,112 @@ export const stats = internalQuery({
         errors: r.errors.length,
         tokens: r.inputTokens + r.outputTokens,
       })),
+    };
+  },
+});
+
+export const getState = internalQuery({
+  args: { key: v.string() },
+  handler: async (ctx, { key }) => {
+    const row = await ctx.db
+      .query("caState")
+      .withIndex("by_key", (q) => q.eq("key", key))
+      .first();
+    return row ? { at: row.at, num: row.num } : null;
+  },
+});
+
+export const setState = internalMutation({
+  args: { key: v.string(), num: v.optional(v.number()) },
+  handler: async (ctx, { key, num }) => {
+    const row = await ctx.db
+      .query("caState")
+      .withIndex("by_key", (q) => q.eq("key", key))
+      .first();
+    if (row) await ctx.db.patch(row._id, { at: Date.now(), num });
+    else await ctx.db.insert("caState", { key, at: Date.now(), num });
+  },
+});
+
+/** Highest PIB release id the library has seen (from the live feed), to start the backfill from. */
+export const maxPibPrid = internalQuery({
+  args: {},
+  handler: async (ctx) => {
+    let max = 0;
+    for await (const r of ctx.db.query("caSeen").order("desc")) {
+      const m = r.url.match(/pib\.gov\.in\/PressReleasePage\.aspx\?PRID=(\d+)/);
+      if (m) max = Math.max(max, Number(m[1]));
+      if (max > 0) break;
+    }
+    return max;
+  },
+});
+
+/** Recent finished answers whose research has an unreviewed library version. */
+export const shadowsToReview = internalQuery({
+  args: { limit: v.number() },
+  handler: async (ctx, { limit }) => {
+    const out: { evaluationId: Id<"evaluations">; question: string; research: unknown }[] = [];
+    let scanned = 0;
+    for await (const e of ctx.db.query("evaluations").order("desc")) {
+      if (out.length >= limit || ++scanned > 300) break;
+      if (e.status !== "completed") continue;
+      const r = e.research as { library_shadow?: { reviewed?: boolean } } | undefined;
+      if (!r?.library_shadow || r.library_shadow.reviewed) continue;
+      const question = ((e.result as { question?: string } | undefined)?.question ?? e.providedQuestion ?? "").trim();
+      out.push({ evaluationId: e._id, question, research: e.research });
+    }
+    return out;
+  },
+});
+
+export const saveShadowReview = internalMutation({
+  args: {
+    evaluationId: v.id("evaluations"),
+    identical: v.boolean(),
+    webOverall: v.optional(v.number()),
+    libraryOverall: v.optional(v.number()),
+    webAccuracy: v.optional(v.number()),
+    libraryAccuracy: v.optional(v.number()),
+    best: v.string(),
+    summary: v.optional(v.string()),
+    libraryProblems: v.optional(v.array(v.string())),
+    libraryFindings: v.number(),
+    webSearches: v.number(),
+    webSearchesNeeded: v.number(),
+  },
+  handler: async (ctx, a) => {
+    await ctx.db.insert("caShadowReviews", { ...a, at: Date.now() });
+    const e = await ctx.db.get(a.evaluationId);
+    const r = e?.research as { library_shadow?: Record<string, unknown> } | undefined;
+    if (e && r?.library_shadow) await ctx.db.patch(a.evaluationId, { research: { ...r, library_shadow: { ...r.library_shadow, reviewed: true } } });
+  },
+});
+
+/**
+ * Free: how the library-first version is doing against web search on real answers.
+ *   npx convex run --prod library/data:shadowStats
+ */
+export const shadowStats = internalQuery({
+  args: {},
+  handler: async (ctx) => {
+    const rows = await ctx.db.query("caShadowReviews").order("desc").take(500);
+    const judged = rows.filter((r) => !r.identical && r.webOverall !== undefined && r.libraryOverall !== undefined);
+    const avg = (xs: number[]) => (xs.length ? Number((xs.reduce((a, b) => a + b, 0) / xs.length).toFixed(2)) : null);
+    return {
+      reviewed: rows.length,
+      sameAsWeb: rows.filter((r) => r.identical).length,
+      judged: judged.length,
+      webAvgOverall: avg(judged.map((r) => r.webOverall!)),
+      libraryAvgOverall: avg(judged.map((r) => r.libraryOverall!)),
+      webAvgAccuracy: avg(judged.map((r) => r.webAccuracy ?? 0)),
+      libraryAvgAccuracy: avg(judged.map((r) => r.libraryAccuracy ?? 0)),
+      libraryBetter: judged.filter((r) => r.best === "library").length,
+      webBetter: judged.filter((r) => r.best === "web").length,
+      ties: judged.filter((r) => r.best === "tie").length,
+      avgWebSearches: avg(rows.map((r) => r.webSearches)),
+      avgWebSearchesIfLibrary: avg(rows.map((r) => r.webSearchesNeeded)),
+      latestProblems: judged.slice(0, 5).flatMap((r) => r.libraryProblems ?? []).slice(0, 10),
     };
   },
 });

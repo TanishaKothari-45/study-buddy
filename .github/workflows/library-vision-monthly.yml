@@ -1,0 +1,30 @@
+# Monthly (15th, 8:30 AM IST): Vision IAS booklet → current affairs library.
+# Needs the repository secret CONVEX_DEPLOY_KEY (Convex production deploy key).
+name: Library - Vision monthly booklet
+
+on:
+  schedule:
+    - cron: "0 3 15 * *"
+  workflow_dispatch: {}
+
+jobs:
+  ingest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install
+        run: |
+          pip install requests beautifulsoup4 pymupdf playwright
+          python -m playwright install --with-deps chromium
+          cd web && npm ci --no-audit --no-fund
+      - name: Download booklet and send to the library
+        env:
+          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
+        run: python scripts/vision_to_library.py
