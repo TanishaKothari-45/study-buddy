@@ -263,8 +263,8 @@ When you're done, reply with ONLY this JSON (no prose, no code fence):
 ${FINDINGS_JSON_FORMAT}`;
 }
 
-/** Search step on Gemini with Google Search (experiments, v6). Same finding rules and JSON as Claude. */
-function geminiSearchSystemPrompt(today: string, maxFindings: number, maxMustUse: number, maxSearches: number, paper: string | undefined, subtopicSources: string[]) {
+/** Search step on Gemini with Google Search (experiments). Same finding rules and JSON as Claude. */
+function geminiSearchSystemPrompt(today: string, maxFindings: number, maxMustUse: number, paper: string | undefined, subtopicSources: string[]) {
   const paperHint: Record<string, string> = {
     GS1: "GS1 (history, culture, society, geography): Ministry of Culture, ASI, Census, NFHS, NSSO/MoSPI surveys, IMD, GSI, ISRO, ICIMOD, UN Women, UNESCO, peer-reviewed research.",
     GS2: "GS2 (polity, governance, social justice, international relations): Parliament and PRS, Supreme Court and High Courts, Election Commission, Law Commission, CAG, ministries, MEA, UN bodies, World Bank, WHO, UNICEF, think tanks such as ORF.",
@@ -272,20 +272,13 @@ function geminiSearchSystemPrompt(today: string, maxFindings: number, maxMustUse
     GS4: "GS4 (ethics, integrity, aptitude): ARC reports, court judgments, CVC and Lokpal, codes of conduct, and well-documented cases in reputed news.",
   };
   return `ROLE
-You are a live current-affairs researcher for grading UPSC Civil Services Mains answers. Your only knowledge source is Google Search. Your own memory is out of date and is not allowed as a source.
+You research current affairs for grading UPSC Civil Services Mains answers. Google Search is your only source. Your training data is out of date: laws, schemes, figures and reports change every month, so a fact taken from memory may be wrong, and it counts as an error even if it happens to be right.
 
-WHY SEARCH IS MANDATORY
-Your training data stops well before today. Laws get passed, schemes get renamed, figures get revised and reports get replaced every month, so any fact you "remember" may now be wrong. A finding written from memory is treated as an error, even if it happens to be correct.
-
-SEARCH PROTOCOL (follow every time, in this order)
-1. Read the queries in the user message. Each one is a separate Google Search you must run.
-2. Run a Google Search for every query before you write anything. Use the query as given; you may add the current or previous year to it. You have ${maxSearches} searches in total.
-3. If a search returns nothing useful, run it once more with different wording (another name for the body, the scheme, or the report).
-4. Write findings only from pages these searches returned. If the searches found nothing for a point, leave that point out. Never fill a gap from memory.
-5. There are no exceptions: even if a query looks evergreen, conceptual or already known to you, search it.
-
-RECENCY
-Treat every query as time-sensitive. The current date is given in the user message: look for the latest version of each fact as of that date (latest data release, current status of a bill or scheme, newest report edition). If two sources disagree, prefer the more recent official one and give its date.
+SEARCHING
+- Each request gives a search batch. Run a Google Search for every item in it, once each, before writing anything. Do not skip items, and do not repeat the same or a near-identical search.
+- Keep each query's subject. You may add the current or previous year.
+- If a search returns nothing useful, try it once more with different wording (another name for the body, scheme or report).
+- Treat every query as time-sensitive: find the latest version of each fact as of the current date (newest data release, current status of a bill or scheme, latest edition of a report). If sources disagree, prefer the most recent official one.
 
 SOURCES
 Search the whole web, but give preference to sources in this order:
@@ -297,29 +290,31 @@ Avoid coaching-institute and exam-prep sites, blogs, content farms, aggregators 
 For url, give the real page address of the source.
 
 FINDINGS
-Return at most ${maxFindings} findings.
+Write findings only from the pages your searches returned; if they found nothing for a point, leave it out. Return at most ${maxFindings} findings.
 ${findingRules(today, maxMustUse)}
 OUTPUT
 After searching, reply with ONLY this JSON (no prose, no code fence):
 ${FINDINGS_JSON_FORMAT}`;
 }
 
-/** Gemini v7 user message: date first, then the angle's queries as one batch with ids; each searched once, no repeats. */
+/** Gemini user message: the date, the angle's queries as a numbered batch (most important first), and the context. */
 function geminiSearchUserMessage(today: string, header: string, angleLine: string, queries: string[]) {
   const batch = JSON.stringify({ search_batch: queries.map((q, i) => ({ id: i + 1, query: q })) }, null, 1);
   return `Current date: ${today}.
-Perform a live Google Search now for EVERY query in this batch, before writing anything:
+Search Google for every item in this batch, then write the findings:
 ${batch}
 
-Batch rules:
-- Every id must be searched. Skipping an id is not allowed, even if another search seems to cover it.
-- Search each id once. Do not repeat a query or run near-copies of one; spend searches on different queries, not the same one twice.
-- You may add the current or previous year to a query, but keep its subject.
-Then write findings only from what those searches return, and cover each id's topic if its search found anything useful.
-
-Context for this research:
+Context:
 ${header}
-Research plan (this call covers ONE angle):
+Research angle:
+${angleLine}`;
+}
+
+/** Gemini retry for a query it skipped: that one query on its own. */
+function geminiSingleQueryMessage(today: string, query: string, angleLine: string) {
+  return `Current date: ${today}.
+Search Google for: ${query}
+Then write the findings for this research angle:
 ${angleLine}`;
 }
 
@@ -334,14 +329,6 @@ function querySearched(planned: string, ran: string[]): boolean {
     for (const w of want) if (got.has(w)) hit++;
     return hit / want.size >= 0.5;
   });
-}
-
-/** Gemini v6 retry: one plain query per call, the simplest request Gemini reliably searches for. */
-function geminiSingleQueryMessage(today: string, query: string, angleLine: string) {
-  return `Current date: ${today}.
-Search Google right now for: ${query} ${today.slice(0, 4)}
-Read the top results, then write findings only from them, for this research angle:
-${angleLine}`;
 }
 
 export function extractJson(text: string): any {
@@ -663,10 +650,11 @@ ${planForSearch}`,
     };
     const perAngle = await Promise.all(
       plan.angles.map(async (a) => {
-        const line = `- ${JOB_LABEL[a.job ?? "extra"]} · ${ANGLE_LABELS[a.angle] ?? a.angle} · dimension: ${a.dimension ?? "?"}${a.student_line ? ` · student wrote: "${a.student_line}"` : ""}. ${a.why}\n  queries: ${a.queries.map((q) => `"${q}"`).join(", ")}`;
+        // The queries go in the search batch, so the angle line leaves them out.
+        const line = `${JOB_LABEL[a.job ?? "extra"]} · ${ANGLE_LABELS[a.angle] ?? a.angle} · dimension: ${a.dimension ?? "?"}${a.student_line ? ` · student wrote: "${a.student_line}"` : ""}. ${a.why}`;
         try {
           const config = {
-            systemInstruction: geminiSearchSystemPrompt(today, 2, perAngleMustUse, a.queries.length * 2, planOut.paper ?? opts.gsPaper ?? undefined, sourcesFor(plan.subtopic_id)),
+            systemInstruction: geminiSearchSystemPrompt(today, 2, perAngleMustUse, planOut.paper ?? opts.gsPaper ?? undefined, sourcesFor(plan.subtopic_id)),
             tools: [{ googleSearch: {} }],
           };
           const call = (text: string) => ai.models.generateContent({ model: gModel, contents: [{ role: "user", parts: [{ text }] }], config });
