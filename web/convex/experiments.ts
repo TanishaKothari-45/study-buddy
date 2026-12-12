@@ -327,6 +327,7 @@ export const comparePlans = internalAction({
 const SEARCH_PRICES: Record<string, { input: number; output: number; cacheRead: number; cacheWrite: number }> = {
   "claude-sonnet-5-5": { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
   "claude-opus-5-5": { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 },
+  "claude-haiku-5-5": { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 },
 };
 const SEARCH_FEE_USD = 0.01;
 
@@ -340,7 +341,8 @@ type SearchRun = {
 
 function searchInr(r: Research | null): number {
   if (!r?.usage) return 0;
-  const p = SEARCH_PRICES[r.search_model ?? ""] ?? SEARCH_PRICES["claude-sonnet-5-5"];
+  const key = Object.keys(SEARCH_PRICES).find((k) => (r.search_model ?? "").startsWith(k)) ?? "claude-sonnet-5-5";
+  const p = SEARCH_PRICES[key];
   const u = r.usage;
   const usd =
     (u.inputTokens * p.input + u.outputTokens * p.output + (u.cacheReadTokens ?? 0) * p.cacheRead + (u.cacheWriteTokens ?? 0) * p.cacheWrite) /
@@ -568,6 +570,234 @@ export const compareSearch = internalAction({
       ...summary.map(
         (s) => `| ${s.mode} | ${s.avgOverall ?? "-"} | ${s.wins} | ${s.avgInr} | ${s.avgSeconds} | ${s.avgSearches} | ${s.avgFullPriceInputTokens} | ${s.avgCacheReadTokens} | ${s.avgOutputTokens} |`,
       ),
+      "",
+      `Blind review cost ₹${reviewInr.toFixed(2)} in total.`,
+      "",
+    );
+
+    const storageId = await ctx.storage.store(new Blob([lines.join("\n")], { type: "text/markdown" }));
+    const reportUrl = await ctx.storage.getUrl(storageId);
+    return { reportUrl, questions: k, summary };
+  },
+});
+
+
+// ---------------------------------------------------------------------------
+// Search model and search count: Sonnet with 7 searches (current) vs Haiku 5.5
+// with 7 vs Haiku 5.5 with 4. Same saved plan for every variant; with 4, the
+// first 4 planned queries in job order run (fact-checks first). Opus reviews
+// the finding sets blind and ranks them.
+//
+//   npx convex run experiments:compareSearchModels '{"count": 5}'
+// ---------------------------------------------------------------------------
+
+type ModelVariant = { key: string; label: string; model: string; maxQueries: number };
+const MODEL_VARIANTS: ModelVariant[] = [
+  { key: "sonnet7", label: "Sonnet 5.5, 7 searches (current)", model: "claude-sonnet-5-5", maxQueries: 7 },
+  { key: "haiku7", label: "Haiku 5.5, 7 searches", model: "claude-haiku-5-5", maxQueries: 7 },
+  { key: "haiku4", label: "Haiku 5.5, 4 searches", model: "claude-haiku-5-5", maxQueries: 4 },
+];
+
+type ModelRun = { variant: ModelVariant; research: Research | null; error?: string; seconds: number; inr: number };
+
+const MULTI_COMPARE_SCHEMA = {
+  type: "object",
+  properties: {
+    sets: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          letter: { type: "string" },
+          fact_checks: { type: "integer", description: "1-10: every fact-check angle answered with a correct verdict and source; 5 if the plan had none" },
+          gap_coverage: { type: "integer", description: "1-10: findings cover the ideal-answer gaps the plan targeted" },
+          accuracy: { type: "integer", description: "1-10: findings stated exactly, dated, status not upgraded, official sources preferred, recent" },
+          usefulness: { type: "integer", description: "1-10: would actually change or sharpen the grading; no padding or off-focus items" },
+          overall: { type: "integer" },
+          problems: { type: "array", items: { type: "string" }, description: "Concrete mistakes or omissions, one line each" },
+        },
+        required: ["letter", "fact_checks", "gap_coverage", "accuracy", "usefulness", "overall", "problems"],
+        additionalProperties: false,
+      },
+    },
+    best: { type: "string", description: "Letter of the best set, or tie" },
+    summary: { type: "string", description: "Two or three plain sentences" },
+  },
+  required: ["sets", "best", "summary"],
+  additionalProperties: false,
+} as const;
+
+async function compareModelsBlind(apiKey: string, context: string, runs: ModelRun[]) {
+  const letters = runs.map((_, i) => String.fromCharCode(65 + i));
+  const order = runs.map((_, i) => i).sort(() => Math.random() - 0.5);
+  const blocks = order.map((idx, pos) => `FINDINGS ${letters[pos]}:\n${findingsBlock(runs[idx].research)}`).join("\n\n");
+  const client = new Anthropic({ apiKey });
+  const msg = await client.beta.messages
+    .stream({
+      model: "claude-opus-5-5",
+      max_tokens: 16000,
+      betas: ["server-side-fallback-2026-07-01"],
+      fallbacks: "default",
+      output_config: {
+        effort: "high",
+        format: { type: "json_schema", schema: MULTI_COMPARE_SCHEMA as unknown as Record<string, unknown> },
+      },
+      system:
+        "You review several sets of current-affairs findings gathered for grading a UPSC Mains answer. All came from the same research plan (shown), though some sets were allowed fewer searches. Judge each set against the plan, the question and the student's points: did it answer the fact-checks, fill the ideal-answer gaps, state facts exactly with dates and good sources, and stay useful for grading? Be strict and concrete. Use your own knowledge to flag claims that look wrong or overstated.",
+      messages: [{ role: "user", content: `${context}\n\n${blocks}` }],
+    })
+    .finalMessage();
+  const text = msg.content
+    .filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === "text")
+    .map((b) => b.text)
+    .join("");
+  const parsed = JSON.parse(text) as {
+    sets: { letter: string; fact_checks: number; gap_coverage: number; accuracy: number; usefulness: number; overall: number; problems: string[] }[];
+    best: string;
+    summary: string;
+  };
+  const byKey = new Map<string, (typeof parsed.sets)[number]>();
+  order.forEach((idx, pos) => {
+    const row = parsed.sets.find((p) => p.letter.trim().toUpperCase() === letters[pos]);
+    if (row) byKey.set(runs[idx].variant.key, row);
+  });
+  const pos = letters.indexOf(parsed.best.trim().toUpperCase());
+  const best = pos >= 0 ? runs[order[pos]].variant.key : "tie";
+  return { byKey, best, summary: parsed.summary, reviewInr: inr("claude-opus-5-5", msg.usage.input_tokens, msg.usage.output_tokens) };
+}
+
+export const compareSearchModels = internalAction({
+  args: { count: v.optional(v.number()) },
+  handler: async (ctx, { count }) => {
+    const apiKey = cleanKey(process.env.ANTHROPIC_API_KEY);
+    if (!apiKey) throw new Error("ANTHROPIC_API_KEY must be set.");
+    const n = count ?? 5;
+    const all: {
+      evaluationId: string;
+      question: string;
+      marks: number | null;
+      gsPaper: string | null;
+      answerPoints: string[];
+      storedPlan: unknown;
+    }[] = await ctx.runQuery(internal.experimentsData.recentForPlanTest, { count: n * 3 });
+    const items = all
+      .filter((i) => {
+        const p = i.storedPlan as { angles?: { queries?: string[] }[] } | null;
+        return !!p?.angles?.some((a) => a.queries?.length);
+      })
+      .slice(0, n);
+    if (items.length === 0) throw new Error("No completed evaluations with a saved research plan to test on.");
+    const today = todayInIndia();
+
+    const results = await Promise.all(
+      items.map(async (item) => {
+        const runs: ModelRun[] = await Promise.all(
+          MODEL_VARIANTS.map(async (variant) => {
+            const started = Date.now();
+            try {
+              const research = await runResearch({
+                question: item.question,
+                marks: item.marks,
+                answerPoints: item.answerPoints,
+                gsPaper: item.gsPaper as GsPaper | null,
+                apiKey,
+                presetPlan: item.storedPlan as ResearchPlan,
+                searchMode: "single",
+                searchModel: variant.model,
+                maxQueries: variant.maxQueries,
+              });
+              return { variant, research, seconds: (Date.now() - started) / 1000, inr: searchInr(research) };
+            } catch (err) {
+              return { variant, research: null, error: err instanceof Error ? err.message.slice(0, 300) : String(err), seconds: (Date.now() - started) / 1000, inr: 0 };
+            }
+          }),
+        );
+        const plan = item.storedPlan as ResearchPlan;
+        const context = `${planUserMessage(item.question, item.marks, item.answerPoints)}\n\nRESEARCH PLAN (every set used this; sets with fewer searches ran the first queries in order):\n${JSON.stringify(
+          { question_focus: plan.question_focus, ideal_needs: plan.ideal_needs, angles: plan.angles },
+          null,
+          1,
+        )}`;
+        let review: Awaited<ReturnType<typeof compareModelsBlind>> | null = null;
+        try {
+          review = await compareModelsBlind(apiKey, context, runs);
+        } catch (err) {
+          console.error("Blind review failed", err);
+        }
+        return { item, runs, review };
+      }),
+    );
+
+    type Tot = { inr: number; seconds: number; overall: number; n: number; wins: number; searches: number; findings: number; failures: number };
+    const totals = new Map<string, Tot>();
+    let reviewInr = 0;
+    const lines: string[] = [
+      `# Search model and search count comparison (${today})`,
+      "",
+      `Every variant got the same saved research plan for each question, so only the search step differs. With 4 searches, the first 4 planned queries ran (fact-checks first). Scores are from a blind review by Claude Opus 5.5 (it did not know which variant produced which set). ₹ at ${INR_PER_USD} per dollar, list prices, search step only (no plan, no Gemini).`,
+      "",
+    ];
+    for (const [qi, { item, runs, review }] of results.entries()) {
+      if (review) reviewInr += review.reviewInr;
+      lines.push(`## Question ${qi + 1}`, "", `> ${item.question}`, "", `Marks: ${item.marks ?? "?"} · Paper: ${item.gsPaper ?? "not given"} · Evaluation ${item.evaluationId}`, "");
+      lines.push(
+        "| Variant | Overall | Fact-checks | Gap coverage | Accuracy | Usefulness | Findings | Searches | Tokens in / cache read / cache write / out | ₹ | Seconds |",
+        "|---|---|---|---|---|---|---|---|---|---|---|",
+      );
+      for (const r of runs) {
+        const s = review?.byKey.get(r.variant.key);
+        const u = r.research?.usage;
+        lines.push(
+          `| ${r.variant.label}${r.error ? ` (failed: ${r.error})` : ""} | ${s?.overall ?? "-"} | ${s?.fact_checks ?? "-"} | ${s?.gap_coverage ?? "-"} | ${s?.accuracy ?? "-"} | ${s?.usefulness ?? "-"} | ${r.research?.findings?.length ?? 0} | ${u?.searches ?? 0} | ${u?.inputTokens ?? 0} / ${u?.cacheReadTokens ?? 0} / ${u?.cacheWriteTokens ?? 0} / ${u?.outputTokens ?? 0} | ${r.inr.toFixed(2)} | ${r.seconds.toFixed(0)} |`,
+        );
+        const t = totals.get(r.variant.key) ?? { inr: 0, seconds: 0, overall: 0, n: 0, wins: 0, searches: 0, findings: 0, failures: 0 };
+        t.inr += r.inr;
+        t.seconds += r.seconds;
+        t.searches += u?.searches ?? 0;
+        t.findings += r.research?.findings?.length ?? 0;
+        if (r.error) t.failures++;
+        if (s) {
+          t.overall += s.overall;
+          t.n++;
+        }
+        if (review?.best === r.variant.key) t.wins++;
+        totals.set(r.variant.key, t);
+      }
+      if (review) {
+        const bestLabel = MODEL_VARIANTS.find((m) => m.key === review.best)?.label ?? "tie";
+        lines.push("", `**Reviewer:** ${review.summary}`, "", `Best set: ${bestLabel}`, "");
+        for (const r of runs) {
+          const problems = review.byKey.get(r.variant.key)?.problems ?? [];
+          if (problems.length) lines.push(`- **${r.variant.label}:** ${problems.join(" · ")}`);
+        }
+      }
+      lines.push("", "<details><summary>Findings</summary>", "");
+      for (const r of runs) lines.push(`### ${r.variant.label}`, "", "```", findingsBlock(r.research), "```", "", `Queries run: ${(r.research?.queries_run ?? []).join(" | ")}`, "");
+      lines.push("</details>", "");
+    }
+
+    const k = items.length;
+    const summary = MODEL_VARIANTS.map((m) => {
+      const t = totals.get(m.key)!;
+      return {
+        variant: m.label,
+        avgOverall: t.n ? Number((t.overall / t.n).toFixed(1)) : null,
+        best: `${t.wins} of ${k}`,
+        avgInr: Number((t.inr / k).toFixed(2)),
+        avgSeconds: Math.round(t.seconds / k),
+        avgSearches: Number((t.searches / k).toFixed(1)),
+        avgFindings: Number((t.findings / k).toFixed(1)),
+        failures: t.failures,
+      };
+    });
+    lines.splice(
+      4,
+      0,
+      "## Summary (average per question)",
+      "",
+      "| Variant | Overall score | Judged best | ₹ search step | Seconds | Searches | Findings | Failures |",
+      "|---|---|---|---|---|---|---|---|",
+      ...summary.map((s) => `| ${s.variant} | ${s.avgOverall ?? "-"} | ${s.best} | ${s.avgInr} | ${s.avgSeconds} | ${s.avgSearches} | ${s.avgFindings} | ${s.failures} |`),
       "",
       `Blind review cost ₹${reviewInr.toFixed(2)} in total.`,
       "",

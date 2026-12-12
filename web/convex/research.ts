@@ -272,6 +272,10 @@ type ResearchOpts = {
   presetPlan?: ResearchPlan;
   /** Override RESEARCH_SEARCH_MODE (experiments). */
   searchMode?: SearchMode;
+  /** Override RESEARCH_SEARCH_MODEL (experiments). */
+  searchModel?: string;
+  /** Lower the search cap below MAX_QUERIES (experiments). */
+  maxQueries?: number;
 };
 
 export type SearchMode = "single" | "fanout";
@@ -317,7 +321,10 @@ async function runResearchSteps(opts: ResearchOpts, span: Observation | undefine
     : "\n\n(The student's answer could not be read; plan from the question alone and mark every angle as a gap.)";
   const today = todayInIndia();
   const model = process.env.RESEARCH_MODEL || DEFAULT_RESEARCH_MODEL;
-  const searchModel = process.env.RESEARCH_SEARCH_MODEL || DEFAULT_SEARCH_MODEL;
+  const searchModel = opts.searchModel || process.env.RESEARCH_SEARCH_MODEL || DEFAULT_SEARCH_MODEL;
+  const queryCap = Math.min(MAX_QUERIES, opts.maxQueries ?? MAX_QUERIES);
+  // Haiku has no server-side refusal fallback; only send it to models that take it.
+  const fallbackParams = searchModel.startsWith("claude-haiku") ? {} : { betas: [FALLBACK_BETA], fallbacks: "default" as const };
   // Effort for the search step. Override with RESEARCH_SEARCH_EFFORT (low, medium, high, xhigh, max).
   const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
   const effortEnv = (process.env.RESEARCH_SEARCH_EFFORT ?? "").trim().toLowerCase();
@@ -385,7 +392,7 @@ async function runResearchSteps(opts: ResearchOpts, span: Observation | undefine
   }
   // Keep at most MAX_QUERIES queries, spent in job order (fact-checks first).
   plan.angles.sort((a, b) => (JOB_ORDER[a.job ?? "extra"] ?? 2) - (JOB_ORDER[b.job ?? "extra"] ?? 2));
-  let budget = MAX_QUERIES;
+  let budget = queryCap;
   for (const a of plan.angles) {
     a.queries = a.queries.slice(0, Math.max(0, budget));
     budget -= a.queries.length;
@@ -430,7 +437,7 @@ async function runResearchSteps(opts: ResearchOpts, span: Observation | undefine
       today,
       maxFindings,
       maxMustUse,
-      maxSearches: MAX_QUERIES,
+      maxSearches: queryCap,
       allowed,
       model: searchModel,
       effort: searchEffort,
@@ -496,7 +503,7 @@ ${planForSearch}`,
   let cacheWriteTokens = 0;
 
   // At most one retry on top of the plan, never more than MAX_QUERIES in all.
-  const maxSearches = Math.min(MAX_QUERIES, totalQueries + 1);
+  const maxSearches = Math.min(queryCap, totalQueries + 1);
   // Dynamic filtering runs in a code sandbox; a resumed turn must reuse it.
   let containerId: string | undefined;
 
@@ -514,8 +521,7 @@ ${planForSearch}`,
       .stream({
         model: searchModel,
         max_tokens: 32000,
-        betas: [FALLBACK_BETA],
-        fallbacks: "default",
+        ...fallbackParams,
         // Caches the conversation so far, so a resumed turn (pause_turn) re-reads
         // the earlier search results at the cache price instead of full price.
         cache_control: { type: "ephemeral" },
