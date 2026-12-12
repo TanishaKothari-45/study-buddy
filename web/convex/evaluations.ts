@@ -189,7 +189,7 @@ export const listMyAnswers = query({
           question: r?.question ?? e.providedQuestion ?? null,
           topLine: r?.feedback?.verdict?.top_line ?? null,
           gsPaper: a?.gsPaper ?? e.gsPaper ?? null,
-          subject: a?.subjectLabel ?? null,
+          domain: a?.domainLabel ?? null,
           topic: a?.topicLabel ?? null,
           directive: a?.directive ?? null,
           marks: a?.marks ?? e.marks ?? null,
@@ -267,8 +267,10 @@ export const complete = internalMutation({
       judgeStartedAt: Date.now(),
       completedAt: Date.now(),
     });
-    // Save the flat facts (paper, subject, score, one row per ideal line) for history and progress reports.
+    // Save the flat facts (paper, domain, score, one row per ideal line) for history and progress reports.
     await saveAnalysis(ctx, evaluationId);
+    // Then tag it with its syllabus domain and topic (one small Claude call).
+    await ctx.scheduler.runAfter(0, internal.tagging.run, { evaluationId });
     // Claude reviews Gemini's evaluation in the background.
     await ctx.scheduler.runAfter(0, internal.judge.run, { evaluationId });
     // Find where each flagged line sits on the photo, for the photo strips in the report.

@@ -27,13 +27,14 @@ export const marksValue = v.union(v.literal(10), v.literal(15));
 export const analysisValidator = v.object({
   version: v.number(),
   gsPaper: v.optional(gsPaper),
-  subjectId: v.optional(v.string()),
-  subjectLabel: v.optional(v.string()),
+  domainId: v.optional(v.string()),
+  domainLabel: v.optional(v.string()),
   topicId: v.optional(v.string()),
   topicLabel: v.optional(v.string()),
-  classifiedBy: v.union(v.literal("research"), v.literal("evaluator"), v.literal("none")),
+  secondDomainId: v.optional(v.string()),
+  taggedBy: v.union(v.literal("tagger"), v.literal("evaluator"), v.literal("none")),
+  taggerModel: v.optional(v.string()),
   syllabusDomain: v.optional(v.string()),
-  secondaryDomain: v.optional(v.string()),
   directive: v.optional(v.string()),
   directiveKey: v.optional(v.string()),
   marks: v.optional(v.number()),
@@ -162,7 +163,8 @@ export default defineSchema({
     /** The answer's createdAt, so rows sort and window by when the answer was written. */
     createdAt: v.number(),
     gsPaper: v.optional(gsPaper),
-    subjectId: v.optional(v.string()),
+    /** syllabus.json domain and topic ids (see convex/evaluation/syllabus.ts). */
+    domainId: v.optional(v.string()),
     topicId: v.optional(v.string()),
     section: v.union(v.literal("intro"), v.literal("body"), v.literal("conclusion"), v.literal("other")),
     slot: v.union(
@@ -188,5 +190,5 @@ export default defineSchema({
     .index("by_evaluation", ["evaluationId"])
     .index("by_user", ["userId", "createdAt"])
     .index("by_user_slot", ["userId", "slot", "createdAt"])
-    .index("by_user_subject", ["userId", "subjectId", "createdAt"]),
+    .index("by_user_domain", ["userId", "domainId", "createdAt"]),
 });

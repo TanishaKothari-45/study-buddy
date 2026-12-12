@@ -1,17 +1,18 @@
 /**
  * Saved-answer analysis: the small, flat facts we keep about every finished
  * evaluation so later features (progress reports, "your intros vs your last
- * 10", subject strengths) can be built by querying, not by re-reading reports.
+ * 10", domain strengths) can be built by querying, not by re-reading reports.
  *
  * Two outputs, both derived only from data the pipeline already produced
- * (no extra model call):
- *  1. `evaluations.analysis`: one summary per answer (paper, subject, topic,
+ * (plus the small tagging call):
+ *  1. `evaluations.analysis`: one summary per answer (paper, domain, topic,
  *     directive, marks, word limit, score, line counts).
  *  2. `answerLines`: one row per ideal-structure line the report checked
  *     (intro "Why it matters": missing, body "Economic": weak, ...).
  *
- * Classification (see CLASSIFICATION below) reuses the research step's
- * subtopic pick, and falls back to Gemini's syllabus domain.
+ * Tagging uses web/syllabus.json: paper → domain (40) → topic (172 syllabus
+ * lines). Saved first with Gemini's domain pick from the evaluation, then
+ * convex/tagging.ts (one small Claude call) sets the domain and topic.
  *
  * Bump ANALYSIS_VERSION when the derivation changes, then run `backfill` to
  * recompute old answers from their saved reports.
@@ -21,11 +22,10 @@ import { internalMutation } from "./_generated/server";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
-import { TAXONOMY, findSubtopic } from "./evaluation/currentAffairsTaxonomy";
+import { type Paper, findDomain, SYLLABUS } from "./evaluation/syllabus";
 
-export const ANALYSIS_VERSION = 1;
+export const ANALYSIS_VERSION = 2;
 
-type Paper = "GS1" | "GS2" | "GS3" | "GS4";
 type LineStatus = "covered" | "weak" | "missing";
 type Section = "intro" | "body" | "conclusion" | "other";
 type Slot =
@@ -42,16 +42,18 @@ type Slot =
 export type Analysis = {
   version: number;
   gsPaper?: Paper;
-  /** Subject = topic level of the taxonomy, e.g. "polity" / "Polity and Constitution". */
-  subjectId?: string;
-  subjectLabel?: string;
-  /** Topic = subtopic level, e.g. "polity.local_government" / "Panchayats and municipalities". */
+  /** syllabus.json domain key, e.g. "International_Relations". */
+  domainId?: string;
+  domainLabel?: string;
+  /** syllabus.json topic (one syllabus line), id "<domain>.<slug>". */
   topicId?: string;
   topicLabel?: string;
-  classifiedBy: "research" | "evaluator" | "none";
-  /** Gemini's own pick from syllabus.json (domain key), kept raw for re-classification. */
+  secondDomainId?: string;
+  /** Who set the domain: the tagging call, Gemini's evaluation (domain only), or nobody yet. */
+  taggedBy: "tagger" | "evaluator" | "none";
+  taggerModel?: string;
+  /** Gemini's own domain pick, kept raw. */
   syllabusDomain?: string;
-  secondaryDomain?: string;
   directive?: string;
   directiveKey?: string;
   marks?: number;
@@ -82,70 +84,6 @@ export type AnswerLine = {
   evidence?: "missing" | "incomplete";
   wrongFacts: number;
 };
-
-// ---------------------------------------------------------------------------
-// CLASSIFICATION
-// The taxonomy is convex/evaluation/currentAffairsTaxonomy.ts (paper → subject
-// → topic, 16 subjects / 68 topics). The research step already classifies every
-// question to one of its topics. When research didn't run, Gemini's syllabus.json
-// domain is mapped to a subject (no topic).
-// ---------------------------------------------------------------------------
-
-/** syllabus.json domain key → taxonomy subject id. */
-const DOMAIN_TO_SUBJECT: Record<string, string> = {
-  Indian_Heritage_and_Culture: "art_culture",
-  Modern_Indian_History: "history",
-  Post_Independence_India: "history",
-  World_History: "history",
-  Indian_Society: "society",
-  Physical_Geography: "geography",
-  World_Geography: "geography",
-  Indian_Constitution: "polity",
-  Federal_Structure: "polity",
-  Separation_of_Powers: "polity",
-  Parliament_and_State_Legislatures: "polity",
-  Executive_and_Judiciary: "polity",
-  Representation_of_People: "polity",
-  Constitutional_Bodies: "polity",
-  Statutory_and_Regulatory_Bodies: "polity",
-  Government_Policies: "governance",
-  Development_Processes: "governance",
-  Social_Justice: "governance",
-  Governance: "governance",
-  International_Relations: "ir",
-  Indian_Economy: "economy",
-  Industrial_Policy: "economy",
-  Infrastructure: "economy",
-  Investment_Models: "economy",
-  Agriculture: "agriculture",
-  Food_Processing: "agriculture",
-  Land_Reforms: "agriculture",
-  Science_and_Technology: "science_tech",
-  Environment_and_Ecology: "environment",
-  Disaster_Management: "disaster",
-  Internal_Security: "internal_security",
-  Ethics_and_Human_Interface: "ethics",
-  Human_Values: "ethics",
-  Attitude: "ethics",
-  Aptitude_and_Foundational_Values: "ethics",
-  Emotional_Intelligence: "ethics",
-  Moral_Thinkers: "ethics",
-  Public_Service_Ethics: "ethics",
-  Probity_in_Governance: "ethics",
-  Case_Studies: "ethics",
-};
-
-function subjectById(id: string): { paper: Paper; id: string; label: string } | undefined {
-  for (const p of TAXONOMY) {
-    const t = p.topics.find((x) => x.id === id);
-    if (t) return { paper: p.id, id: t.id, label: t.label };
-  }
-  return undefined;
-}
-
-function normaliseDomain(raw: string): string {
-  return raw.trim().replace(/[\s-]+/g, "_");
-}
 
 // ---------------------------------------------------------------------------
 // DIRECTIVES (same list as the DIRECTIVE_DECODER in the prompt)
@@ -284,7 +222,7 @@ export function buildAnswerLines(feedback: Record<string, unknown>): AnswerLine[
 }
 
 export function buildAnalysis(
-  e: Pick<Doc<"evaluations">, "gsPaper" | "marks" | "result" | "research">,
+  e: Pick<Doc<"evaluations">, "gsPaper" | "marks" | "result">,
 ): { analysis: Analysis; lines: AnswerLine[] } {
   const result = isRec(e.result) ? e.result : {};
   const feedback = isRec(result.feedback) ? result.feedback : {};
@@ -296,29 +234,10 @@ export function buildAnalysis(
   const gsPaper: Paper | undefined =
     e.gsPaper ?? (geminiPaper === "GS1" || geminiPaper === "GS2" || geminiPaper === "GS3" || geminiPaper === "GS4" ? geminiPaper : undefined);
 
+  // Domain: Gemini's pick from the evaluation until the tagging call replaces it.
   const syllabusDomain = str(ident.primary_domain) ?? str(ident.subject_domain);
-  let classifiedBy: Analysis["classifiedBy"] = "none";
-  let subject: { id: string; label: string } | undefined;
-  let topic: { id: string; label: string } | undefined;
-
-  const research = isRec(e.research) ? e.research : undefined;
-  const plan = research && isRec(research.plan) ? research.plan : undefined;
-  const st = plan && typeof plan.subtopic_id === "string" ? findSubtopic(plan.subtopic_id) : undefined;
-  if (st && (!gsPaper || st.paper === gsPaper)) {
-    const subj = subjectById(st.id.split(".")[0]);
-    if (subj) {
-      subject = { id: subj.id, label: subj.label };
-      topic = { id: st.id, label: st.label };
-      classifiedBy = "research";
-    }
-  }
-  if (!subject && syllabusDomain) {
-    const subj = subjectById(DOMAIN_TO_SUBJECT[normaliseDomain(syllabusDomain)] ?? "");
-    if (subj && (!gsPaper || subj.paper === gsPaper)) {
-      subject = { id: subj.id, label: subj.label };
-      classifiedBy = "evaluator";
-    }
-  }
+  const geminiDomain = findDomain(syllabusDomain, gsPaper);
+  const secondDomain = findDomain(str(ident.secondary_domain), gsPaper);
 
   const verdict = isRec(feedback.verdict) ? feedback.verdict : {};
   const score = isRec(verdict.score) ? verdict.score : {};
@@ -336,13 +255,11 @@ export function buildAnalysis(
   const analysis: Analysis = {
     version: ANALYSIS_VERSION,
     gsPaper,
-    subjectId: subject?.id,
-    subjectLabel: subject?.label,
-    topicId: topic?.id,
-    topicLabel: topic?.label,
-    classifiedBy,
+    domainId: geminiDomain?.id,
+    domainLabel: geminiDomain?.label,
+    secondDomainId: secondDomain && secondDomain.id !== geminiDomain?.id ? secondDomain.id : undefined,
+    taggedBy: geminiDomain ? "evaluator" : "none",
     syllabusDomain,
-    secondaryDomain: str(ident.secondary_domain),
     directive,
     directiveKey: directiveKey(directive),
     marks: num(result.marks) ?? e.marks,
@@ -363,7 +280,7 @@ export function buildAnalysis(
   return { analysis, lines };
 }
 
-/** Recompute and store the analysis + ideal-line rows for one evaluation. */
+/** Recompute and store the analysis + ideal-line rows for one evaluation. Keeps earlier tagger tags. */
 export async function saveAnalysis(ctx: MutationCtx, evaluationId: Id<"evaluations">): Promise<void> {
   const e = await ctx.db.get(evaluationId);
   if (e === null) return;
@@ -377,6 +294,12 @@ export async function saveAnalysis(ctx: MutationCtx, evaluationId: Id<"evaluatio
     return;
   }
   const { analysis, lines } = buildAnalysis(e);
+  const prev = e.analysis;
+  if (prev?.taggedBy === "tagger" && prev.domainId && prev.gsPaper === analysis.gsPaper) {
+    for (const k of ["domainId", "domainLabel", "topicId", "topicLabel", "secondDomainId", "taggedBy", "taggerModel"] as const) {
+      if (prev[k] !== undefined) (analysis as Record<string, unknown>)[k] = prev[k];
+    }
+  }
   await ctx.db.patch(evaluationId, { analysis });
   for (const l of lines) {
     await ctx.db.insert("answerLines", {
@@ -384,7 +307,7 @@ export async function saveAnalysis(ctx: MutationCtx, evaluationId: Id<"evaluatio
       evaluationId,
       createdAt: e.createdAt,
       ...(analysis.gsPaper ? { gsPaper: analysis.gsPaper } : {}),
-      ...(analysis.subjectId ? { subjectId: analysis.subjectId } : {}),
+      ...(analysis.domainId ? { domainId: analysis.domainId } : {}),
       ...(analysis.topicId ? { topicId: analysis.topicId } : {}),
       section: l.section,
       slot: l.slot,
@@ -399,8 +322,42 @@ export async function saveAnalysis(ctx: MutationCtx, evaluationId: Id<"evaluatio
   }
 }
 
+/** Store the tagging call's domain + topic (convex/tagging.ts) on the answer and its line rows. */
+export const setTags = internalMutation({
+  args: {
+    evaluationId: v.id("evaluations"),
+    domainId: v.string(),
+    topicId: v.optional(v.string()),
+    secondDomainId: v.optional(v.string()),
+    taggerModel: v.string(),
+  },
+  handler: async (ctx, { evaluationId, domainId, topicId, secondDomainId, taggerModel }) => {
+    const e = await ctx.db.get(evaluationId);
+    if (e === null || e.analysis === undefined) return;
+    const domain = SYLLABUS.find((d) => d.id === domainId);
+    if (!domain) return;
+    const topic = domain.topics.find((t) => t.id === topicId);
+    const analysis: Analysis = { ...e.analysis, domainId, domainLabel: domain.label, taggedBy: "tagger", taggerModel };
+    delete analysis.topicId;
+    delete analysis.topicLabel;
+    delete analysis.secondDomainId;
+    if (topic) {
+      analysis.topicId = topic.id;
+      analysis.topicLabel = topic.label;
+    }
+    if (secondDomainId) analysis.secondDomainId = secondDomainId;
+    await ctx.db.patch(evaluationId, { analysis });
+    const rows = await ctx.db
+      .query("answerLines")
+      .withIndex("by_evaluation", (q) => q.eq("evaluationId", evaluationId))
+      .collect();
+    for (const r of rows) await ctx.db.patch(r._id, { domainId, topicId: topic?.id });
+  },
+});
+
 /**
- * Fill in (or recompute) the analysis for saved answers, 50 at a time.
+ * Fill in (or recompute) the analysis for saved answers, 50 at a time, and tag
+ * the ones the tagging call hasn't seen yet (spaced out to stay under rate limits).
  * Run once after deploying: `npx convex run analysis:backfill` (add `--prod` for prod).
  * Pass `{"force": true}` after bumping ANALYSIS_VERSION to recompute everything.
  */
@@ -411,15 +368,22 @@ export const backfill = internalMutation({
       .query("evaluations")
       .withIndex("by_status", (q) => q.eq("status", "completed"))
       .paginate({ cursor: cursor ?? null, numItems: 50 });
-    let done = 0;
+    let updated = 0;
+    let tagging = 0;
     for (const e of page.page) {
-      if (!force && e.analysis?.version === ANALYSIS_VERSION) continue;
-      await saveAnalysis(ctx, e._id);
-      done++;
+      if (force || e.analysis?.version !== ANALYSIS_VERSION) {
+        await saveAnalysis(ctx, e._id);
+        updated++;
+      }
+      const after = await ctx.db.get(e._id);
+      if (after?.analysis && after.analysis.taggedBy !== "tagger") {
+        await ctx.scheduler.runAfter(tagging * 300, internal.tagging.run, { evaluationId: e._id });
+        tagging++;
+      }
     }
     if (!page.isDone) {
-      await ctx.scheduler.runAfter(0, internal.analysis.backfill, { cursor: page.continueCursor, force });
+      await ctx.scheduler.runAfter(tagging * 300 + 1000, internal.analysis.backfill, { cursor: page.continueCursor, force });
     }
-    return { updated: done, more: !page.isDone };
+    return { updated, tagging, more: !page.isDone };
   },
 });

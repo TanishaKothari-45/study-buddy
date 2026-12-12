@@ -6,7 +6,7 @@ export type AnswerSummary = {
     status: string;
     question: string | null;
     gsPaper: string | null;
-    subject: string | null;
+    domain: string | null;
     topic: string | null;
     scoreFrom: number | null;
     scoreTo: number | null;
@@ -33,7 +33,7 @@ function scoreText(from: number | null, to: number | null, outOf: number | null)
     return `${band}/${outOf}`;
 }
 
-/** One saved answer in "My answers": paper, subject, question, score and line counts. Opens the full report. */
+/** One saved answer in "My answers": paper, domain, question, score and line counts. Opens the full report. */
 export function AnswerCard({ answer: a }: { answer: AnswerSummary }) {
     const running = a.status === "queued" || a.status === "processing";
     const score = scoreText(a.scoreFrom, a.scoreTo, a.outOf);
@@ -49,7 +49,7 @@ export function AnswerCard({ answer: a }: { answer: AnswerSummary }) {
                             {a.gsPaper}
                         </span>
                     )}
-                    {a.subject && <span className="truncate font-medium text-ev-text/80">{a.subject}</span>}
+                    {a.domain && <span className="truncate font-medium text-ev-text/80">{a.domain}</span>}
                 </span>
                 <span className="shrink-0 text-ev-muted">{dateLabel(a.createdAt)}</span>
             </div>
