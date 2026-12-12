@@ -34,7 +34,7 @@ import {
   type SearchMode,
 } from "./research";
 
-const INR_PER_USD = 88;
+export const INR_PER_USD = 88;
 /** USD per million tokens (input, output incl. thinking), list prices Dec 2026. */
 const PRICES: Record<string, { input: number; output: number }> = {
   "claude-opus-5-5": { input: 4, output: 20 },
@@ -62,7 +62,7 @@ type PlanRun = {
   seconds: number;
 };
 
-const cleanKey = (k: string | undefined) => (k ?? "").trim().replace(/^["']|["']$/g, "");
+export const cleanKey = (k: string | undefined) => (k ?? "").trim().replace(/^["']|["']$/g, "");
 
 function inr(model: string, input: number, output: number): number {
   const p = PRICES[model];
@@ -344,7 +344,7 @@ function searchPrice(model: string | undefined) {
   return SEARCH_PRICES[key];
 }
 
-function searchInr(r: Research | null): number {
+export function searchInr(r: Research | null): number {
   if (!r?.usage) return 0;
   const p = searchPrice(r.search_model);
   const u = r.usage;
@@ -414,7 +414,7 @@ const SEARCH_COMPARE_SCHEMA = {
   additionalProperties: false,
 } as const;
 
-function findingsBlock(r: Research | null): string {
+export function findingsBlock(r: Research | null): string {
   if (!r) return "(failed)";
   const lines = (r.findings ?? []).map(
     (f, i) =>
@@ -859,7 +859,7 @@ function MULTI_COMPARE_SCHEMA_SETS() {
   return SEARCH_COMPARE_SCHEMA.properties.sets;
 }
 
-async function blindPair(apiKey: string, context: string, a: Research | null, b: Research | null) {
+export async function blindPair(apiKey: string, context: string, a: Research | null, b: Research | null) {
   const swap = Math.random() < 0.5;
   const [first, second] = swap ? [b, a] : [a, b];
   const client = new Anthropic({ apiKey });
