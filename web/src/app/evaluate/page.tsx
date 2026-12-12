@@ -275,8 +275,9 @@ function EvaluatePageInner() {
 
                         <div className="space-y-5">
                         <div>
-                            <p className="mb-2 flex items-baseline justify-between text-sm font-semibold text-ev-text">
-                                GS paper <span className="text-xs font-normal text-ev-muted">Required</span>
+                            <p className="mb-2 text-sm font-semibold text-ev-text">
+                                GS paper<span aria-hidden="true" className="ml-0.5 text-ev-danger">*</span>
+                                <span className="sr-only"> (required)</span>
                             </p>
                             <div role="radiogroup" aria-label="GS paper" className="grid grid-cols-4 gap-1.5">
                                 {(["GS1", "GS2", "GS3", "GS4"] as const).map((p) => (
@@ -304,9 +305,10 @@ function EvaluatePageInner() {
                         </div>
 
                         <div>
-                            <p className="mb-2 flex items-baseline justify-between text-sm font-semibold text-ev-text">
-                                Marks <span className="text-xs font-normal text-ev-muted">Sets the word limit we judge against</span>
-                            </p>
+                            <div className="mb-2">
+                                <p className="text-sm font-semibold text-ev-text">Marks</p>
+                                <p className="mt-0.5 text-xs text-ev-muted">Sets the word limit we judge against</p>
+                            </div>
                             <div role="radiogroup" aria-label="Marks" className="grid grid-cols-2 gap-1.5">
                                 {([10, 15] as const).map((m) => (
                                     <button
@@ -333,8 +335,8 @@ function EvaluatePageInner() {
                         </div>
 
                         <div className={cn(mode === "batch" && "hidden")}>
-                            <label htmlFor="question" className="mb-2 flex items-baseline justify-between text-sm font-semibold text-ev-text">
-                                Question <span className="text-xs font-normal text-ev-muted">Optional</span>
+                            <label htmlFor="question" className="mb-2 block text-sm font-semibold text-ev-text">
+                                Question <span className="font-normal text-ev-muted">(optional)</span>
                             </label>
                             <textarea
                                 id="question"
