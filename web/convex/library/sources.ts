@@ -148,20 +148,47 @@ export function tierOfHost(urlOrHost: string): SourceTier {
 /**
  * One switch for what the library spends (LIBRARY_BUDGET env, default "lean"):
  * - minimal: fixed feeds only (PIB, PRS, RBI, Vision); no Sonnet searching. ~₹800/month.
- * - lean: + daily headlines traced to official sites, monthly sweep of all subtopics. ~₹1.5-2k/month.
- * - full: weekly sweeps, more judged answers. ~₹4-5.5k/month.
+ * - lean: + headlines traced to official sites every other day (4 searches), a
+ *   sweep of every non-static subtopic every 4 weeks (2 searches each, top ~50
+ *   sites), 3 judged answers a night, Opus spot-check of 2 every other week.
+ *   ~₹1.2-1.5k/month.
+ * - full: weekly sweeps (3 searches), daily headlines (8), 20 reviews a night. ~₹4-5k/month.
  * LIBRARY_SWEEP_EVERY_WEEKS and LIBRARY_REVIEWS_PER_NIGHT override the budget's values.
  */
 export type Budget = "minimal" | "lean" | "full";
-export function libraryBudget(): { name: Budget; sweepEveryWeeks: number | null; headlines: boolean; reviewsPerNight: number; reportSweeps: boolean } {
+export type BudgetSettings = {
+  sweepEveryWeeks: number | null;
+  sweepSearches: number;
+  sweepPages: number;
+  headlines: boolean;
+  headlinesEveryDays: number;
+  headlineSearches: number;
+  reviewsPerNight: number;
+  spotChecks: number;
+  spotCheckEveryWeeks: number;
+  reportSweeps: boolean;
+};
+export function libraryBudget(): { name: Budget } & BudgetSettings {
   const raw = (process.env.LIBRARY_BUDGET ?? "lean").trim().toLowerCase();
   const name: Budget = raw === "minimal" || raw === "full" ? raw : "lean";
-  const base =
+  const lean: BudgetSettings = {
+    sweepEveryWeeks: 4,
+    sweepSearches: 2,
+    sweepPages: 10,
+    headlines: true,
+    headlinesEveryDays: 2,
+    headlineSearches: 4,
+    reviewsPerNight: 3,
+    spotChecks: 2,
+    spotCheckEveryWeeks: 2,
+    reportSweeps: true,
+  };
+  const base: BudgetSettings =
     name === "minimal"
-      ? { sweepEveryWeeks: null, headlines: false, reviewsPerNight: 5, reportSweeps: false }
+      ? { ...lean, sweepEveryWeeks: null, headlines: false, reportSweeps: false }
       : name === "full"
-        ? { sweepEveryWeeks: 1, headlines: true, reviewsPerNight: 20, reportSweeps: true }
-        : { sweepEveryWeeks: 4, headlines: true, reviewsPerNight: 5, reportSweeps: true };
+        ? { sweepEveryWeeks: 1, sweepSearches: 3, sweepPages: 15, headlines: true, headlinesEveryDays: 1, headlineSearches: 8, reviewsPerNight: 20, spotChecks: 3, spotCheckEveryWeeks: 1, reportSweeps: true }
+        : lean;
   const every = Number(process.env.LIBRARY_SWEEP_EVERY_WEEKS);
   const reviews = Number(process.env.LIBRARY_REVIEWS_PER_NIGHT);
   return {

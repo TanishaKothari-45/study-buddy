@@ -107,8 +107,11 @@ export const reviewShadows = internalAction({
 export const spotCheckWithOpus = internalAction({
   args: { limit: v.optional(v.number()) },
   handler: async (ctx, { limit }) => {
+    const budget = libraryBudget();
+    const week = Math.floor(Date.now() / (7 * 86_400_000));
+    if (!limit && week % budget.spotCheckEveryWeeks !== 0) return { skipped: `runs every ${budget.spotCheckEveryWeeks} weeks (budget ${budget.name})` };
     const k = keys();
-    const items: { evaluationId: Id<"evaluations">; question: string; research: unknown }[] = await ctx.runQuery(internal.library.data.pairsForSpotCheck, { limit: limit ?? 3 });
+    const items: { evaluationId: Id<"evaluations">; question: string; research: unknown }[] = await ctx.runQuery(internal.library.data.pairsForSpotCheck, { limit: limit ?? budget.spotChecks });
     const out = [];
     for (const item of items) {
       const web = item.research as Research;

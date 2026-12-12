@@ -28,9 +28,16 @@ import { parseRss } from "./intake";
 const DEFAULT_DISCOVERY_MODEL = "claude-sonnet-5-5";
 const BOOTSTRAP_DAYS = 365;
 const BOOTSTRAP_SEARCHES = 6;
-const WEEKLY_SEARCHES = 3;
+const BOOTSTRAP_SEARCHES_LEAN = 4;
 const MAX_PAGES_BOOTSTRAP = 25;
-const MAX_PAGES_WEEKLY = 15;
+const MAX_PAGES_BOOTSTRAP_LEAN = 15;
+
+/**
+ * Static subtopics: no sweeps (their exam content doesn't change month to month).
+ * Anything new on them (anniversaries, ASI finds) still arrives through PIB,
+ * the headlines job and the Vision monthly booklet.
+ */
+export const STATIC_SUBTOPICS = new Set(["history.ancient_medieval", "history.modern", "history.post_independence", "history.world"]);
 const REPORT_SWEEP_DAYS = 85;
 
 /** Which subjects sweep on which day (crons.ts schedules one group per weekday). */
@@ -44,25 +51,26 @@ export const WEEKLY_GROUPS: Record<string, string[]> = {
 };
 
 /**
- * Extra trusted sites per subject, on top of each subtopic's own list in
- * evaluation/currentAffairsTaxonomy.ts and the core list (PIB, PRS, AIR, DD).
- * The Hindu and Indian Express block automated readers, so they can't be used.
+ * The ~50 sites the sweeps search, per subject (top official, research and
+ * reputed news sources). PIB, PRS and RBI are not here: their feeds already
+ * bring every release in. Niche reports are left to the Vision monthly booklet
+ * and the headlines job. The Hindu and Indian Express block automated readers.
  */
 export const EXTRA_SOURCES: Record<string, string[]> = {
-  art_culture: ["pib.gov.in", "indiaculture.gov.in", "asi.nic.in", "unesco.org", "thewire.in"],
-  history: ["indiaculture.gov.in", "asi.nic.in", "nationalarchives.nic.in"],
-  society: ["mospi.gov.in", "censusindia.gov.in", "wcd.gov.in", "rchiips.org", "unfpa.org", "livemint.com"],
-  geography: ["mausam.imd.gov.in", "incois.gov.in", "isro.gov.in", "wmo.int", "downtoearth.org.in"],
-  polity: ["sansad.in", "legislative.gov.in", "sci.gov.in", "livelaw.in", "scobserver.in", "barandbench.com", "eci.gov.in", "lawcommissionofindia.nic.in"],
-  governance: ["niti.gov.in", "cag.gov.in", "darpg.gov.in", "mospi.gov.in", "livemint.com", "business-standard.com", "who.int", "unicef.org"],
-  ir: ["mea.gov.in", "orfonline.org", "carnegieindia.org", "gatewayhouse.in", "manoharparrikaridsa.org", "un.org", "news.un.org", "wto.org", "bbc.com", "reuters.com"],
-  ethics: ["darpg.gov.in", "cvc.gov.in", "sebi.gov.in", "mca.gov.in", "livemint.com"],
-  economy: ["rbi.org.in", "finmin.nic.in", "indiabudget.gov.in", "mospi.gov.in", "sebi.gov.in", "niti.gov.in", "livemint.com", "business-standard.com", "economictimes.indiatimes.com", "imf.org", "worldbank.org", "wto.org"],
-  agriculture: ["agriwelfare.gov.in", "icar.org.in", "dfpd.gov.in", "fao.org", "livemint.com", "downtoearth.org.in"],
-  environment: ["moef.gov.in", "cpcb.nic.in", "fsi.nic.in", "unep.org", "ipcc.ch", "unfccc.int", "icimod.org", "cseindia.org", "ceew.in", "downtoearth.org.in"],
-  disaster: ["ndma.gov.in", "nidm.gov.in", "mausam.imd.gov.in", "undrr.org", "icimod.org", "downtoearth.org.in"],
-  science_tech: ["isro.gov.in", "dst.gov.in", "dbtindia.gov.in", "meity.gov.in", "drdo.gov.in", "icmr.gov.in", "livemint.com"],
-  internal_security: ["mha.gov.in", "nia.gov.in", "cert-in.org.in", "fiuindia.gov.in", "manoharparrikaridsa.org", "satp.org", "unodc.org"],
+  art_culture: ["indiaculture.gov.in", "asi.nic.in", "unesco.org"],
+  history: ["indiaculture.gov.in", "asi.nic.in"],
+  society: ["mospi.gov.in", "wcd.gov.in", "unfpa.org", "livemint.com"],
+  geography: ["mausam.imd.gov.in", "isro.gov.in", "downtoearth.org.in"],
+  polity: ["sansad.in", "sci.gov.in", "scobserver.in", "livelaw.in", "eci.gov.in", "prsindia.org"],
+  governance: ["niti.gov.in", "cag.gov.in", "mospi.gov.in", "who.int", "livemint.com"],
+  ir: ["mea.gov.in", "orfonline.org", "carnegieindia.org", "un.org", "bbc.com", "reuters.com"],
+  ethics: ["cvc.gov.in", "darpg.gov.in", "livemint.com"],
+  economy: ["rbi.org.in", "finmin.nic.in", "sebi.gov.in", "mospi.gov.in", "imf.org", "worldbank.org", "livemint.com", "business-standard.com", "economictimes.indiatimes.com"],
+  agriculture: ["agriwelfare.gov.in", "icar.org.in", "fao.org", "downtoearth.org.in"],
+  environment: ["moef.gov.in", "unep.org", "ipcc.ch", "cseindia.org", "ceew.in", "downtoearth.org.in"],
+  disaster: ["ndma.gov.in", "mausam.imd.gov.in", "undrr.org", "downtoearth.org.in"],
+  science_tech: ["isro.gov.in", "dst.gov.in", "meity.gov.in", "icmr.gov.in", "livemint.com"],
+  internal_security: ["mha.gov.in", "nia.gov.in", "unodc.org", "manoharparrikaridsa.org"],
 };
 
 function topicOf(subtopicId: string): string {
@@ -70,8 +78,7 @@ function topicOf(subtopicId: string): string {
 }
 
 function sitesFor(subtopicId: string): string[] {
-  const st = librarySubtopics().find((s) => s.id === subtopicId);
-  return [...new Set([...(st?.sources ?? []), ...(EXTRA_SOURCES[topicOf(subtopicId)] ?? []), ...CORE_SOURCES])];
+  return EXTRA_SOURCES[topicOf(subtopicId)] ?? [];
 }
 
 type Sweep = { label: string; brief: string; sites: string[]; sinceDays: number; maxSearches: number; maxPages: number };
@@ -170,14 +177,16 @@ export const sweepSubtopic = internalAction({
       const last = await ctx.runQuery(internal.library.data.getState, { key });
       const first = !last;
       const sinceDays = first ? BOOTSTRAP_DAYS : Math.min(35, Math.ceil((Date.now() - last.at) / 86_400_000) + 2);
+      const budget = libraryBudget();
+      const lean = budget.name !== "full";
       try {
         result = await runSweep(ctx, "sweep", {
           label: `${st.paper} > ${st.topic} > ${st.label}`,
           brief: `Angles to cover (most important first): ${st.angles.map((a) => ANGLE_LABELS[a]).join("; ")}.`,
           sites: sitesFor(subtopicId),
           sinceDays,
-          maxSearches: first ? BOOTSTRAP_SEARCHES : WEEKLY_SEARCHES,
-          maxPages: first ? MAX_PAGES_BOOTSTRAP : MAX_PAGES_WEEKLY,
+          maxSearches: first ? (lean ? BOOTSTRAP_SEARCHES_LEAN : BOOTSTRAP_SEARCHES) : budget.sweepSearches,
+          maxPages: first ? (lean ? MAX_PAGES_BOOTSTRAP_LEAN : MAX_PAGES_BOOTSTRAP) : budget.sweepPages,
         });
         await ctx.runMutation(internal.library.data.setState, { key });
       } catch (err) {
@@ -202,7 +211,7 @@ export const runGroup = internalAction({
     const week = Math.floor(Date.now() / (7 * 86_400_000));
     const dueWeek = week % budget.sweepEveryWeeks === 0;
     let ids = librarySubtopics()
-      .filter((s) => topics.includes(topicOf(s.id)))
+      .filter((s) => topics.includes(topicOf(s.id)) && !STATIC_SUBTOPICS.has(s.id))
       .map((s) => s.id);
     if (!dueWeek) {
       // Off-week: only subtopics never swept yet (their first 12-month fill shouldn't wait).
@@ -230,7 +239,7 @@ export const sweepReports = internalAction({
       const last = await ctx.runQuery(internal.library.data.getState, { key });
       const due = force || !last || Date.now() - last.at > REPORT_SWEEP_DAYS * 86_400_000;
       if (due) {
-        const sites = [...new Set(p.topics.flatMap((t) => [...t.subtopics.flatMap((s) => s.sources), ...(EXTRA_SOURCES[t.id] ?? [])]))];
+        const sites = [...new Set(p.topics.flatMap((t) => EXTRA_SOURCES[t.id] ?? []))];
         try {
           result = await runSweep(ctx, "reports", {
             label: `${p.id}: ${p.label}`,
@@ -276,7 +285,10 @@ export const HEADLINE_FEEDS = [
 export const runHeadlines = internalAction({
   args: {},
   handler: async (ctx) => {
-    if (!libraryBudget().headlines) return { skipped: "headlines are off for this budget" };
+    const budget = libraryBudget();
+    if (!budget.headlines) return { skipped: "headlines are off for this budget" };
+    const day = Math.floor(Date.now() / 86_400_000);
+    if (day % budget.headlinesEveryDays !== 0) return { skipped: `headlines run every ${budget.headlinesEveryDays} days (budget ${budget.name})` };
     const titles: string[] = [];
     const errors: string[] = [];
     for (const url of HEADLINE_FEEDS) {
@@ -288,7 +300,7 @@ export const runHeadlines = internalAction({
     }
     if (titles.length === 0) return { errors };
     const sites = [
-      ...new Set([...CORE_SOURCES, ...Object.values(EXTRA_SOURCES).flat(), ...librarySubtopics().flatMap((s) => s.sources)].filter((d) => {
+      ...new Set([...CORE_SOURCES, ...Object.values(EXTRA_SOURCES).flat()].filter((d) => {
         const t = tierOfHost(d);
         return t === "official" || t === "research";
       })),
@@ -297,9 +309,9 @@ export const runHeadlines = internalAction({
       label: "Today's news, traced to official sources",
       brief: `Headlines from the last day (for spotting topics only):\n${[...new Set(titles)].map((t) => `- ${t}`).join("\n")}\n\nPick the headlines a UPSC Mains answer could use (policy, law, scheme, data, report, judgment, institution, international agreement, major event; skip crime, politics-as-usual, celebrity and local news). For each one you pick, search for the ORIGINAL official or research source (the press release, bill, judgment, report or data page), not another news story. One search per headline, most important first.`,
       sites,
-      sinceDays: 3,
-      maxSearches: 8,
-      maxPages: 16,
+      sinceDays: budget.headlinesEveryDays + 2,
+      maxSearches: budget.headlineSearches,
+      maxPages: budget.headlineSearches * 2,
     });
     return { ...result, feedErrors: errors };
   },
