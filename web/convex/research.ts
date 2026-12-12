@@ -94,6 +94,11 @@ export type Research = {
   note?: string;
   error?: string;
   usage?: { inputTokens: number; outputTokens: number; searches: number; cacheReadTokens?: number; cacheWriteTokens?: number };
+  /** Two-step experiments: the model that wrote findings from extracted passages, and its tokens. */
+  writer_model?: string;
+  writer_usage?: { inputTokens: number; outputTokens: number };
+  /** Two-step experiments: how many passages the searcher copied out. */
+  passages?: number;
 };
 
 const ANGLES = Object.keys(ANGLE_LABELS) as Angle[];
@@ -232,6 +237,29 @@ When you're done, reply with ONLY this JSON (no prose, no code fence):
 ${FINDINGS_JSON_FORMAT}`;
 }
 
+/** Two-step search, step 1: run the same searches, but copy exact passages instead of writing findings. */
+function extractSystemPrompt(today: string, maxSearches: number) {
+  return `You gather source passages for grading a UPSC Mains answer. Today is ${today}.
+
+Run the planned searches with the web_search tool in the plan's order: fact_check angles first, then ideal_gap, then extra. Run each planned query once and do not add searches beyond the plan. You have ${maxSearches} searches in total. Only if a search is left over after every planned query has run, and a planned search returned nothing useful, you may retry that one search once with different wording.
+
+Do NOT write findings or judge anything. For each angle, copy out WORD FOR WORD the passages from the pages you saw that a grader could use: facts, figures, dates, names, and the status of laws, schemes, rulings or reports (proposed, passed, in force). Keep each passage whole enough to stand alone (one to four sentences, up to about 120 words). Up to 4 passages per angle, most useful first. Only developments from the last 24 months before ${today}, unless an older item is still the defining reference. Copy each page's URL exactly. If an angle found nothing useful, give no passages for it.
+
+When you're done, reply with ONLY this JSON (no prose, no code fence):
+{"passages":[{"angle":<number of the angle in the plan, from 1>,"quote":"<exact words from the page>","source_title":"<page title>","url":"<exact url>","date":"<page or event date, YYYY-MM or YYYY-MM-DD, or empty>"}]}`;
+}
+
+/** Two-step search, step 2: write findings from the copied passages only. */
+function writerSystemPrompt(today: string, maxFindings: number, maxMustUse: number) {
+  return `You write current-affairs findings for grading a UPSC Mains answer. Today is ${today}.
+
+The passages below were copied word for word from pages found by web search for this research plan. Treat them as the search results: use only what they say, and never add facts from memory. Return at most ${maxFindings} findings.
+
+${findingRules(today, maxMustUse)}
+When you're done, reply with ONLY this JSON (no prose, no code fence):
+${FINDINGS_JSON_FORMAT}`;
+}
+
 export function extractJson(text: string): any {
   const cleaned = text.trim().replace(/^```(?:json)?/, "").replace(/```$/, "").trim();
   try {
@@ -272,6 +300,12 @@ type ResearchOpts = {
   presetPlan?: ResearchPlan;
   /** Override RESEARCH_SEARCH_MODE (experiments). */
   searchMode?: SearchMode;
+  /** Override RESEARCH_SEARCH_MODEL (experiments). */
+  searchModel?: string;
+  /** Lower the search cap below MAX_QUERIES (experiments). */
+  maxQueries?: number;
+  /** Two-step search (experiments): the search model copies exact passages, then this model writes the findings. */
+  writerModel?: string;
 };
 
 export type SearchMode = "single" | "fanout";
@@ -317,7 +351,10 @@ async function runResearchSteps(opts: ResearchOpts, span: Observation | undefine
     : "\n\n(The student's answer could not be read; plan from the question alone and mark every angle as a gap.)";
   const today = todayInIndia();
   const model = process.env.RESEARCH_MODEL || DEFAULT_RESEARCH_MODEL;
-  const searchModel = process.env.RESEARCH_SEARCH_MODEL || DEFAULT_SEARCH_MODEL;
+  const searchModel = opts.searchModel || process.env.RESEARCH_SEARCH_MODEL || DEFAULT_SEARCH_MODEL;
+  const queryCap = Math.min(MAX_QUERIES, opts.maxQueries ?? MAX_QUERIES);
+  // Haiku has no server-side refusal fallback; only send it to models that take it.
+  const fallbackParams = searchModel.startsWith("claude-haiku") ? {} : { betas: [FALLBACK_BETA], fallbacks: "default" as const };
   // Effort for the search step. Override with RESEARCH_SEARCH_EFFORT (low, medium, high, xhigh, max).
   const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
   const effortEnv = (process.env.RESEARCH_SEARCH_EFFORT ?? "").trim().toLowerCase();
@@ -385,7 +422,7 @@ async function runResearchSteps(opts: ResearchOpts, span: Observation | undefine
   }
   // Keep at most MAX_QUERIES queries, spent in job order (fact-checks first).
   plan.angles.sort((a, b) => (JOB_ORDER[a.job ?? "extra"] ?? 2) - (JOB_ORDER[b.job ?? "extra"] ?? 2));
-  let budget = MAX_QUERIES;
+  let budget = queryCap;
   for (const a of plan.angles) {
     a.queries = a.queries.slice(0, Math.max(0, budget));
     budget -= a.queries.length;
@@ -430,7 +467,7 @@ async function runResearchSteps(opts: ResearchOpts, span: Observation | undefine
       today,
       maxFindings,
       maxMustUse,
-      maxSearches: MAX_QUERIES,
+      maxSearches: queryCap,
       allowed,
       model: searchModel,
       effort: searchEffort,
@@ -463,8 +500,8 @@ async function runResearchSteps(opts: ResearchOpts, span: Observation | undefine
   const JOB_LABEL: Record<AngleJob, string> = { fact_check: "FACT-CHECK", ideal_gap: "IDEAL GAP", extra: "EXTRA" };
   const planForSearch = plan.angles
     .map(
-      (a) =>
-        `- ${JOB_LABEL[a.job ?? "extra"]} · ${ANGLE_LABELS[a.angle] ?? a.angle} · dimension: ${a.dimension ?? "?"}${a.student_line ? ` · student wrote: "${a.student_line}"` : ""}. ${a.why}\n  queries: ${a.queries.map((q) => `"${q}"`).join(", ")}`,
+      (a, i) =>
+        `${opts.writerModel ? `${i + 1}.` : "-"} ${JOB_LABEL[a.job ?? "extra"]} · ${ANGLE_LABELS[a.angle] ?? a.angle} · dimension: ${a.dimension ?? "?"}${a.student_line ? ` · student wrote: "${a.student_line}"` : ""}. ${a.why}\n  queries: ${a.queries.map((q) => `"${q}"`).join(", ")}`,
     )
     .join("\n");
   const idealBlock = (plan.ideal_needs ?? [])
@@ -496,7 +533,7 @@ ${planForSearch}`,
   let cacheWriteTokens = 0;
 
   // At most one retry on top of the plan, never more than MAX_QUERIES in all.
-  const maxSearches = Math.min(MAX_QUERIES, totalQueries + 1);
+  const maxSearches = Math.min(queryCap, totalQueries + 1);
   // Dynamic filtering runs in a code sandbox; a resumed turn must reuse it.
   let containerId: string | undefined;
 
@@ -514,13 +551,12 @@ ${planForSearch}`,
       .stream({
         model: searchModel,
         max_tokens: 32000,
-        betas: [FALLBACK_BETA],
-        fallbacks: "default",
+        ...fallbackParams,
         // Caches the conversation so far, so a resumed turn (pause_turn) re-reads
         // the earlier search results at the cache price instead of full price.
         cache_control: { type: "ephemeral" },
         output_config: { effort: searchEffort },
-        system: searchSystemPrompt(today, maxFindings, maxMustUse, maxSearches),
+        system: opts.writerModel ? extractSystemPrompt(today, maxSearches) : searchSystemPrompt(today, maxFindings, maxMustUse, maxSearches),
         ...(containerId ? { container: containerId } : {}),
         tools: [
           {
@@ -601,6 +637,55 @@ ${planForSearch}`,
   }
   if (!finalText.trim()) throw new Error("The research search didn't finish.");
 
+  let writerUsage: { inputTokens: number; outputTokens: number } | undefined;
+  let passageCount: number | undefined;
+  if (opts.writerModel) {
+    const extracted = extractJson(finalText) as { passages?: { angle?: number; quote?: string; source_title?: string; url?: string; date?: string }[] };
+    const passages = (extracted.passages ?? []).filter((p) => p.quote?.trim());
+    passageCount = passages.length;
+    const passageBlock = passages
+      .map((p) => {
+        const a = plan.angles[(p.angle ?? 0) - 1];
+        return `- [angle ${p.angle ?? "?"}${a ? ` · ${JOB_LABEL[a.job ?? "extra"]} · ${a.dimension ?? "?"}` : ""}] "${p.quote}" (${p.source_title ?? "?"}; ${p.date || "no date"}; ${p.url ?? ""})`;
+      })
+      .join("\n");
+    const writerFallback = opts.writerModel.startsWith("claude-haiku") ? {} : { betas: [FALLBACK_BETA], fallbacks: "default" as const };
+    const writerGen = span?.child("research findings writer", {
+      type: "generation",
+      model: opts.writerModel,
+      input: `${passages.length} passages`,
+      modelParameters: { effort: searchEffort, max_tokens: 16000 },
+      metadata: { prompt_version: RESEARCH_PROMPT_VERSION },
+    });
+    const wMsg = await client.beta.messages
+      .stream({
+        model: opts.writerModel,
+        max_tokens: 16000,
+        ...writerFallback,
+        output_config: { effort: searchEffort },
+        system: writerSystemPrompt(today, maxFindings, maxMustUse),
+        messages: [
+          {
+            role: "user",
+            content: `${messages[0].content as string}\n\nPassages copied from the search results (angle numbers follow the plan's order above):\n${passageBlock || "(none found)"}`,
+          },
+        ],
+      })
+      .finalMessage();
+    writerUsage = { inputTokens: wMsg.usage.input_tokens + (wMsg.usage.cache_read_input_tokens ?? 0) + (wMsg.usage.cache_creation_input_tokens ?? 0), outputTokens: wMsg.usage.output_tokens };
+    writerGen?.end({
+      output: wMsg.content.filter((b) => b.type === "text").map((b) => (b as Anthropic.Beta.BetaTextBlock).text).join(""),
+      model: wMsg.model,
+      usage: claudeUsage(wMsg.usage),
+      metadata: { stop_reason: wMsg.stop_reason },
+    });
+    if (wMsg.stop_reason === "refusal") throw new Error("The findings writer declined.");
+    finalText = wMsg.content
+      .filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === "text")
+      .map((b) => b.text)
+      .join("");
+  }
+
   const parsed = extractJson(finalText) as { findings?: Omit<ResearchFinding, "verified_link">[]; note?: string };
   const PRIORITY_ORDER: Record<string, number> = { "must-use": 0, useful: 1, optional: 2 };
   const findings: ResearchFinding[] = (parsed.findings ?? [])
@@ -629,6 +714,7 @@ ${planForSearch}`,
       .filter(Boolean)
       .join(" ") || undefined,
     usage: { inputTokens, outputTokens, searches, cacheReadTokens, cacheWriteTokens },
+    ...(opts.writerModel ? { writer_model: opts.writerModel, writer_usage: writerUsage, passages: passageCount } : {}),
   };
 }
 
