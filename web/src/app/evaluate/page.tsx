@@ -1,6 +1,7 @@
 "use client";
 
 import { Suspense, useCallback, useState } from "react";
+import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AnimatePresence, MotionConfig, motion } from "framer-motion";
 import { useMutation, useQuery } from "convex/react";
@@ -167,9 +168,14 @@ function EvaluatePageInner() {
                     animate={{ opacity: 1, y: 0 }}
                     className="mb-6"
                 >
-                    <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-ev-muted">
-                        <History className="h-3.5 w-3.5" /> Recent
-                    </p>
+                    <div className="mb-2 flex items-center justify-between">
+                        <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-ev-muted">
+                            <History className="h-3.5 w-3.5" /> Recent
+                        </p>
+                        <Link href="/answers" className="text-xs font-semibold text-ev-accent hover:underline">
+                            See all
+                        </Link>
+                    </div>
                     <div className="-mx-4 flex snap-x gap-2 overflow-x-auto px-4 pb-1 md:mx-0 md:px-0">
                         {history.map((h) => {
                             const active = h._id === evaluationId;
@@ -269,8 +275,9 @@ function EvaluatePageInner() {
 
                         <div className="space-y-5">
                         <div>
-                            <p className="mb-2 flex items-baseline justify-between text-sm font-semibold text-ev-text">
-                                GS paper <span className="text-xs font-normal text-ev-muted">Required</span>
+                            <p className="mb-2 text-sm font-semibold text-ev-text">
+                                GS paper<span aria-hidden="true" className="ml-0.5 text-ev-danger">*</span>
+                                <span className="sr-only"> (required)</span>
                             </p>
                             <div role="radiogroup" aria-label="GS paper" className="grid grid-cols-4 gap-1.5">
                                 {(["GS1", "GS2", "GS3", "GS4"] as const).map((p) => (
@@ -298,9 +305,10 @@ function EvaluatePageInner() {
                         </div>
 
                         <div>
-                            <p className="mb-2 flex items-baseline justify-between text-sm font-semibold text-ev-text">
-                                Marks <span className="text-xs font-normal text-ev-muted">Sets the word limit we judge against</span>
-                            </p>
+                            <div className="mb-2">
+                                <p className="text-sm font-semibold text-ev-text">Marks</p>
+                                <p className="mt-0.5 text-xs text-ev-muted">Sets the word limit we judge against</p>
+                            </div>
                             <div role="radiogroup" aria-label="Marks" className="grid grid-cols-2 gap-1.5">
                                 {([10, 15] as const).map((m) => (
                                     <button
@@ -327,8 +335,8 @@ function EvaluatePageInner() {
                         </div>
 
                         <div className={cn(mode === "batch" && "hidden")}>
-                            <label htmlFor="question" className="mb-2 flex items-baseline justify-between text-sm font-semibold text-ev-text">
-                                Question <span className="text-xs font-normal text-ev-muted">Optional</span>
+                            <label htmlFor="question" className="mb-2 block text-sm font-semibold text-ev-text">
+                                Question <span className="font-normal text-ev-muted">(optional)</span>
                             </label>
                             <textarea
                                 id="question"
