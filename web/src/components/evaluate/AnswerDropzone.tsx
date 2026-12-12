@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { ArrowDown, ArrowUp, Camera, FileText, Loader2, UploadCloud, X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { AnswerSheetArt } from "@/components/art/Illustrations";
 import { prepareImageForUpload } from "@/lib/imageCompression";
 import { pdfToImages } from "@/lib/pdfToImages";
 
@@ -112,6 +113,16 @@ export function AnswerDropzone({
 
     return (
         <div className="space-y-3">
+            {/* Phones: a small picture of what to do, until the first page is added */}
+            {files.length === 0 && (
+                <div className="group flex items-center gap-3 rounded-xl bg-ev-subtle px-3 py-2 sm:hidden">
+                    <AnswerSheetArt className="h-16 w-24 shrink-0" />
+                    <p className="text-sm text-ev-text">
+                        Snap each page of your answer. We&apos;ll check it like an examiner would.
+                    </p>
+                </div>
+            )}
+
             {/* Phones: big "take photo" button first, since that's how most answers arrive. */}
             <div className="grid grid-cols-2 gap-2 sm:hidden">
                 <button
@@ -153,10 +164,11 @@ export function AnswerDropzone({
                     setDragging(false);
                     if (!busy && e.dataTransfer.files.length) void addFiles(e.dataTransfer.files);
                 }}
+                data-drag={dragging}
                 animate={{ scale: dragging ? 1.015 : 1 }}
                 transition={{ type: "spring", stiffness: 400, damping: 30 }}
                 className={cn(
-                    "group relative hidden w-full flex-col items-center justify-center overflow-hidden rounded-xl border-2 border-dashed px-6 py-8 text-center transition-colors sm:flex",
+                    "group relative hidden w-full flex-col items-center justify-center overflow-hidden rounded-xl border-2 border-dashed px-6 py-7 text-center transition-colors sm:flex",
                     "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ev-accent/40",
                     dragging
                         ? "border-ev-accent bg-ev-accent/10"
@@ -164,12 +176,7 @@ export function AnswerDropzone({
                     (busy || full) && "pointer-events-none opacity-60",
                 )}
             >
-                <motion.div
-                    animate={{ y: dragging ? -4 : 0 }}
-                    className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-ev-surface shadow-sm ring-1 ring-ev-border transition-transform group-hover:-translate-y-0.5"
-                >
-                    <UploadCloud className="h-6 w-6 text-ev-accent" />
-                </motion.div>
+                <AnswerSheetArt className="mb-2 h-24 w-36" />
                 <p className="text-sm font-medium text-ev-text">
                     {dragging ? "Drop to add pages" : (
                         <>
