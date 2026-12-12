@@ -16,7 +16,7 @@
  */
 
 import Anthropic from "@anthropic-ai/sdk";
-import { GoogleGenAI } from "@google/genai";
+import { GoogleGenAI, ThinkingLevel } from "@google/genai";
 import {
   type Paper,
   ANGLE_LABELS,
@@ -289,6 +289,15 @@ ${paper && paperHint[paper] ? `For ${paperHint[paper]}\n` : ""}${subtopicSources
 Avoid coaching-institute and exam-prep sites, blogs, content farms, aggregators that copy other outlets, social media, and opinion pieces presented as fact. If only such a source has a fact, find the original or leave the fact out.
 For url, give the real page address of the source.
 
+ACCURACY (what not to do)
+- Do not add anything the page does not say: no extra figures, causes, names or details from other pages or from memory.
+- Do not strengthen a claim. Keep the source's own certainty and scope: a link or association is not a cause, an estimate is not a confirmed figure, a regional or single-study result is not a general one, and words like "about", "up to" or "may" stay in.
+- Do not cite a page your searches did not return. Every url must come from this request's search results.
+- Do not give one fact twice or with two different values. If sources differ on the same fact, use the primary or most recent official one and give only its value.
+- Do not keep a fact that only a weak source carries (see SOURCES). Leave it out rather than cite it.
+- Do not guess dates. Give the date the page states for the development; if it states none, leave the date empty.
+- If a source covers a different place, period or group than the question, say so in the finding, or leave it out.
+
 FINDINGS
 Write findings only from the pages your searches returned; if they found nothing for a point, leave it out. Return at most ${maxFindings} findings.
 ${findingRules(today, maxMustUse)}
@@ -380,7 +389,7 @@ type ResearchOpts = {
   /** Two-step search (experiments): the search model copies exact passages, then this model writes the findings. */
   writerModel?: string;
   /** Experiments: run the search step on Gemini with Google Search instead of Claude. */
-  geminiSearch?: { apiKey: string; model?: string };
+  geminiSearch?: { apiKey: string; model?: string; thinking?: "minimal" | "low" | "medium" | "high"; batch?: boolean };
 };
 
 export type SearchMode = "single" | "fanout";
@@ -656,6 +665,9 @@ ${planForSearch}`,
           const config = {
             systemInstruction: geminiSearchSystemPrompt(today, 2, perAngleMustUse, planOut.paper ?? opts.gsPaper ?? undefined, sourcesFor(plan.subtopic_id)),
             tools: [{ googleSearch: {} }],
+            thinkingConfig: {
+              thinkingLevel: ({ minimal: ThinkingLevel.MINIMAL, low: ThinkingLevel.LOW, medium: ThinkingLevel.MEDIUM, high: ThinkingLevel.HIGH } as const)[opts.geminiSearch!.thinking ?? "low"],
+            },
           };
           const call = (text: string) => ai.models.generateContent({ model: gModel, contents: [{ role: "user", parts: [{ text }] }], config });
           const countUsage = (r: Awaited<ReturnType<typeof call>>) => {
@@ -664,22 +676,32 @@ ${planForSearch}`,
             gOut += (um?.candidatesTokenCount ?? 0) + (um?.thoughtsTokenCount ?? 0);
           };
           const searched = (r: Awaited<ReturnType<typeof call>>) => (r.candidates?.[0]?.groundingMetadata?.webSearchQueries?.length ?? 0) > 0;
-          let res = await call(geminiSearchUserMessage(today, header, line, a.queries));
-          let responses = [res];
+          // Default: every query goes alone (Gemini searches single requests reliably; a batch call
+          // mostly got re-sent anyway). batch: true sends the angle's queries together first.
+          const useBatch = opts.geminiSearch!.batch ?? false;
+          let res = useBatch ? await call(geminiSearchUserMessage(today, header, line, a.queries)) : null;
+          let responses = res ? [res] : [];
           // Gemini decides for itself which queries to search, and can skip some. Check each
           // planned query against what it searched; send each missed query as its own plain
           // request (all at once) and keep only the calls that searched.
-          const ranFirst = res.candidates?.[0]?.groundingMetadata?.webSearchQueries ?? [];
-          const missed = searched(res) ? a.queries.filter((q) => !querySearched(q, ranFirst)) : a.queries;
-          if (!searched(res)) {
-            countUsage(res);
-            responses = [];
+          let missed = a.queries;
+          if (res) {
+            const ranFirst = res.candidates?.[0]?.groundingMetadata?.webSearchQueries ?? [];
+            missed = searched(res) ? a.queries.filter((q) => !querySearched(q, ranFirst)) : a.queries;
+            if (!searched(res)) {
+              countUsage(res);
+              responses = [];
+            }
+            if (missed.length) {
+              noSearchRetries += missed.length;
+              missedQueries.push(...missed);
+            }
           }
           if (missed.length) {
-            noSearchRetries += missed.length;
-            missedQueries.push(...missed);
             const singles = await Promise.all(missed.map((q) => call(geminiSingleQueryMessage(today, q, line))));
-            singles.forEach((r, i) => {
+            // A single request that still didn't search gets one more try.
+            const again = await Promise.all(singles.map((r, i) => (searched(r) ? r : (countUsage(r), call(geminiSingleQueryMessage(today, missed[i], line))))));
+            again.forEach((r, i) => {
               if (searched(r)) responses.push(r);
               else {
                 countUsage(r);
@@ -692,7 +714,8 @@ ${planForSearch}`,
             return [] as ResearchFinding[];
           }
           const out: ResearchFinding[] = [];
-          for (res of responses) {
+          for (const resp of responses) {
+            const res = resp;
             const u = res.usageMetadata;
             gIn += (u?.promptTokenCount ?? 0) + (u?.toolUsePromptTokenCount ?? 0);
             gOut += (u?.candidatesTokenCount ?? 0) + (u?.thoughtsTokenCount ?? 0);
@@ -761,7 +784,7 @@ ${planForSearch}`,
       sources_seen: [...seen.values()].slice(0, 40),
       marks: opts.marks ?? null,
       answer_points: opts.answerPoints,
-      note: `Gemini v7 per-angle search: ${plan.angles.length} angles, ${totalQueries} planned queries, ${gSearches} Google searches (${new Set(queriesRun.map((q) => q.toLowerCase().trim())).size} distinct), ${chunkCount} grounding sources, ${noSearchRetries} planned queries skipped at first and re-sent alone${missedQueries.length ? ` (${missedQueries.join("; ")})` : ""}${neverSearched.length ? `, never searched even alone: ${neverSearched.join("; ")}` : ""}${anglesWithoutSearch.length ? `, dropped (never searched): ${anglesWithoutSearch.join("; ")}` : ""}.`,
+      note: `Gemini v8 (${opts.geminiSearch.batch ? "batch first" : "one query per call"}, thinking ${opts.geminiSearch.thinking ?? "low"}): ${plan.angles.length} angles, ${totalQueries} planned queries, ${gSearches} Google searches (${new Set(queriesRun.map((q) => q.toLowerCase().trim())).size} distinct), ${chunkCount} grounding sources, ${noSearchRetries} planned queries skipped at first and re-sent alone${missedQueries.length ? ` (${missedQueries.join("; ")})` : ""}${neverSearched.length ? `, never searched even alone: ${neverSearched.join("; ")}` : ""}${anglesWithoutSearch.length ? `, dropped (never searched): ${anglesWithoutSearch.join("; ")}` : ""}.`,
       usage: { inputTokens: gIn, outputTokens: gOut, searches: gSearches },
     };
   }

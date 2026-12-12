@@ -897,8 +897,8 @@ async function blindPair(apiKey: string, context: string, a: Research | null, b:
 }
 
 export const compareGeminiSearch = internalAction({
-  args: { count: v.optional(v.number()), skip: v.optional(v.number()), freshSonnet: v.optional(v.boolean()), queries: v.optional(v.number()) },
-  handler: async (ctx, { count, skip, freshSonnet, queries }) => {
+  args: { count: v.optional(v.number()), skip: v.optional(v.number()), freshSonnet: v.optional(v.boolean()), queries: v.optional(v.number()), thinking: v.optional(v.union(v.literal("minimal"), v.literal("low"), v.literal("medium"), v.literal("high"))), batch: v.optional(v.boolean()) },
+  handler: async (ctx, { count, skip, freshSonnet, queries, thinking, batch }) => {
     // Default: run Sonnet again now on the same plan and cap, instead of the saved (older, sometimes 12-search) research.
     const fresh = freshSonnet ?? true;
     const apiKey = cleanKey(process.env.ANTHROPIC_API_KEY);
@@ -939,7 +939,7 @@ export const compareGeminiSearch = internalAction({
         };
         // Each run gets its own copy of the plan (runResearch trims it to the search cap in place).
         const [g, s] = await Promise.all([
-          runResearch({ ...base, presetPlan: structuredClone(item.storedPlan) as ResearchPlan, geminiSearch: { apiKey: geminiKey } }).catch((err) => {
+          runResearch({ ...base, presetPlan: structuredClone(item.storedPlan) as ResearchPlan, geminiSearch: { apiKey: geminiKey, thinking, batch } }).catch((err) => {
             error = err instanceof Error ? err.message.slice(0, 300) : String(err);
             return null;
           }),
