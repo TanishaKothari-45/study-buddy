@@ -1,6 +1,8 @@
 "use client";
 
-import { ReactNode, useRef, useState } from "react";
+import { ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
+import { AnimatePresence, motion, useDragControls } from "framer-motion";
 import { cn } from "@/lib/utils";
 import { idealFor } from "@/lib/blueprintLines";
 import { AFTER_PREFIX, SPACE_PREFIX, insertKey, quoteFromWhere } from "@convex/evaluation/lineBoxes";
@@ -21,7 +23,7 @@ const RED = "#d0201a";
 
 /** A page as shown: a whole photo, or one half of a two-page spread. */
 type SubPage = { file: number; url: string; x0: number; x1: number; ar: number };
-type Note = { key: string; boxed: boolean; node: ReactNode; num?: number };
+type Note = { key: string; boxed: boolean; node: ReactNode; num?: number; label?: string };
 /** box: a solid red box on the student's words. after: "add here" just below a line. space: a dashed box on blank space. */
 type MarkKind = "box" | "after" | "space";
 type Mark = { box: Box; num: number; kind: MarkKind };
@@ -175,7 +177,7 @@ function groupForWhere(where: string, groups: AnyRecord[]): number {
 }
 
 /** The whole page with its marks. Pure CSS percentages, so it scales with the column. The active mark is bold; the rest fade. */
-function PageImage({ sp, marks, active, drawn }: { sp: SubPage; marks: Mark[]; active: number | null; drawn: boolean }) {
+function PageImage({ sp, marks, active, drawn, onPick }: { sp: SubPage; marks: Mark[]; active: number | null; drawn: boolean; onPick?: (num: number) => void }) {
     const w = sp.x1 - sp.x0;
     const pct = (n: number) => `${n}%`;
     const X = (x: number) => ((x - sp.x0) / w) * 100;
@@ -233,6 +235,32 @@ function PageImage({ sp, marks, active, drawn }: { sp: SubPage; marks: Mark[]; a
                     </span>
                 );
             })}
+            {/* Tap targets: a box (or an "add here" line with its badge) opens its note. At least 32px tall for fingers. */}
+            {onPick &&
+                marks.map((m) => {
+                    const [ymin, xmin, ymax, xmax] = m.box;
+                    const after = m.kind === "after";
+                    const y0 = after ? Math.min(990, ymax + 6) : ymin;
+                    const right = after ? Math.max(xmax, Math.min(sp.x1, xmin + (sp.x1 - sp.x0) * 0.35)) : xmax;
+                    const h = after ? 0 : Y(ymax - ymin) + 1.2;
+                    return (
+                        <button
+                            key={`t${m.num}`}
+                            type="button"
+                            data-mark={m.num}
+                            aria-label={`Open note ${m.num}`}
+                            onClick={() => onPick(m.num)}
+                            className="absolute cursor-pointer rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#d0201a]"
+                            style={{
+                                left: `max(0px, calc(${pct(X(xmin))} - 28px))`,
+                                width: `calc(${pct(X(right) - X(xmin))} + 30px)`,
+                                top: `calc(${pct(Y(y0) - (after ? 0 : 0.6))} - ${after ? 16 : 0}px)`,
+                                height: `max(32px, ${pct(h)})`,
+                                transform: !after && h < 3 ? "translateY(-25%)" : undefined,
+                            }}
+                        />
+                    );
+                })}
         </div>
     );
 }
@@ -267,7 +295,7 @@ export function CheckedCopy({ fb, top }: { fb: AnyRecord; top: Set<AnyRecord> })
     // Every note belongs to a part of the answer. Within a part: the part card (the ideal + summary),
     // then what is covered, then the fixes. A marked note sits on the page of its mark.
     type Spot = { sp: number; box: Box; kind: MarkKind };
-    type Entry = { key: string; spot: Spot | null; node: (num?: number) => ReactNode };
+    type Entry = { key: string; spot: Spot | null; node: (num?: number) => ReactNode; label?: string };
     const groups = asArray<AnyRecord>(fb.answer_vs_ideal);
     const structure: AnyRecord = fb.examiner_expectation_blueprint?.ideal_logical_structure ?? {};
     const parts: Entry[][] = groups.map(() => []);
@@ -303,28 +331,28 @@ export function CheckedCopy({ fb, top }: { fb: AnyRecord; top: Set<AnyRecord> })
             }
             const lines = asArray<AnyRecord>(it.your_lines);
             if (lines.length === 0) {
-                parts[gi].push({ key: `m${gi}-${ii}`, spot: placeAdd(it.element), node: (n) => <MissingNote item={it} top={top.has(it)} num={n} ideal={ideal} /> });
+                parts[gi].push({ key: `m${gi}-${ii}`, label: `Add here: ${asText(it.element)}`, spot: placeAdd(it.element), node: (n) => <MissingNote item={it} top={top.has(it)} num={n} ideal={ideal} /> });
                 return;
             }
-            lines.forEach((l, li) => parts[gi].push({ key: `l${gi}-${ii}-${li}`, spot: place(l.you_wrote), node: (n) => <LineNote line={l} item={it} num={n} top={top.has(it)} first={li === 0} ideal={li === 0 ? ideal : undefined} /> }));
+            lines.forEach((l, li) => parts[gi].push({ key: `l${gi}-${ii}-${li}`, label: asText(l.margin_note) || asText(it.element), spot: place(l.you_wrote), node: (n) => <LineNote line={l} item={it} num={n} top={top.has(it)} first={li === 0} ideal={li === 0 ? ideal : undefined} /> }));
         });
     });
 
     asArray<AnyRecord>(fb.fact_errors).forEach((f, i) => {
         const spot = place(f.you_wrote);
-        if (spot) loose.push({ key: `f${i}`, spot, node: (n) => <FactNote f={f} num={n} /> });
+        if (spot) loose.push({ key: `f${i}`, label: asText(f.margin_note) || "Wrong fact", spot, node: (n) => <FactNote f={f} num={n} /> });
         else tail.push({ key: `f${i}`, boxed: false, node: <FactNote f={f} /> });
     });
     asArray<AnyRecord>(fb.presentation).forEach((p, i) => {
         const spot = place(p.you_wrote);
-        if (spot) loose.push({ key: `p${i}`, spot, node: (n) => <PresentationNote p={p} num={n} /> });
+        if (spot) loose.push({ key: `p${i}`, label: `Presentation: ${asText(p.comment)}`, spot, node: (n) => <PresentationNote p={p} num={n} /> });
         else tail.push({ key: `p${i}`, boxed: false, node: <PresentationNote p={p} /> });
     });
     const ca = fb.current_affairs_feedback && typeof fb.current_affairs_feedback === "object" ? (fb.current_affairs_feedback as AnyRecord) : null;
     asArray<AnyRecord>(ca?.add).forEach((a, i) => {
         const spot = placeAdd(a.development) ?? place(quoteFromWhere(a.where));
         const gi = groupForWhere(asText(a.where), groups);
-        const e: Entry = { key: `a${i}`, spot, node: (n) => <CaNote a={a} num={n} /> };
+        const e: Entry = { key: `a${i}`, label: `Add this here: ${asText(a.development)}`, spot, node: (n) => <CaNote a={a} num={n} /> };
         if (gi >= 0) parts[gi].push(e);
         else if (spot) loose.push(e);
         else tail.push({ key: e.key, boxed: false, node: e.node() });
@@ -336,12 +364,12 @@ export function CheckedCopy({ fb, top }: { fb: AnyRecord; top: Set<AnyRecord> })
             const spot = placeAdd(d.what);
             if (!spot) return unplaced.push(d);
             const gi = groupForWhere(asText(d.where), groups);
-            const e: Entry = { key: `d${i}`, spot, node: (n) => <CouldAddNote d={d} num={n} /> };
+            const e: Entry = { key: `d${i}`, label: `Add a ${asText(d.visual) || "visual"} here`, spot, node: (n) => <CouldAddNote d={d} num={n} /> };
             (gi >= 0 ? parts[gi] : loose).push(e);
         });
         const drew = visual.you_drew && typeof visual.you_drew === "object" && asText(visual.you_drew.verdict) !== "none";
         const drawing = place("__drawing__");
-        if (drawing) loose.push({ key: "v", spot: drawing, node: (n) => <VisualNotes v={visual} adds={unplaced} num={n} /> });
+        if (drawing) loose.push({ key: "v", label: "Your diagram", spot: drawing, node: (n) => <VisualNotes v={visual} adds={unplaced} num={n} /> });
         else if (drew || unplaced.length || asText(visual.needed)) {
             const gi = groupForWhere(asText(unplaced[0]?.where), groups);
             const node = <VisualNotes v={visual} adds={unplaced} />;
@@ -417,7 +445,7 @@ export function CheckedCopy({ fb, top }: { fb: AnyRecord; top: Set<AnyRecord> })
             }
             num += 1;
             cur.marks.push({ box: x.spot.box, num, kind: x.spot.kind });
-            cur.notes.push({ key: x.key, boxed: true, num, node: x.node(num) });
+            cur.notes.push({ key: x.key, boxed: true, num, label: x.label, node: x.node(num) });
         }
         slides.push(cur);
     });
@@ -447,10 +475,31 @@ export function CheckedCopy({ fb, top }: { fb: AnyRecord; top: Set<AnyRecord> })
 
 type Slide = { sp: number; marks: Mark[]; notes: Note[] };
 
+/** Phone (below the md breakpoint): notes open in a bottom drawer instead of sitting under the page. */
+const PHONE_QUERY = "(max-width: 767px)";
+function useIsPhone(): boolean {
+    return useSyncExternalStore(
+        (cb) => {
+            const mq = window.matchMedia(PHONE_QUERY);
+            mq.addEventListener("change", cb);
+            return () => mq.removeEventListener("change", cb);
+        },
+        () => window.matchMedia(PHONE_QUERY).matches,
+        () => false,
+    );
+}
+
 /** Notes for one page, in a column as tall as the page (laptop) that scrolls and snaps note by note. */
-function NotesColumn({ notes, onActive }: { notes: Note[]; onActive: (num: number | null) => void }) {
+function NotesColumn({ notes, onActive, jump }: { notes: Note[]; onActive: (num: number | null) => void; jump: { num: number; at: number } | null }) {
     const ref = useRef<HTMLDivElement>(null);
     const lastRef = useRef<number | null>(null);
+    // Clicking a box on the page scrolls its note to the top of the column.
+    useEffect(() => {
+        const el = ref.current;
+        if (!el || !jump) return;
+        const target = el.querySelector<HTMLElement>(`[data-num="${jump.num}"]`);
+        if (target) el.scrollTo({ top: target.offsetTop - el.offsetTop, behavior: "smooth" });
+    }, [jump]);
     const onScroll = () => {
         const el = ref.current;
         if (!el) return;
@@ -490,9 +539,105 @@ function NotesColumn({ notes, onActive }: { notes: Note[]; onActive: (num: numbe
     );
 }
 
+/** Phone: the page's notes in the same order, but a boxed note is one tappable line; its full text opens in the drawer.
+    Notes with no box (the part card, Covered) stay in full here. */
+function PhoneNotes({ notes, open, onOpen }: { notes: Note[]; open: number | null; onOpen: (num: number) => void }) {
+    if (notes.length === 0) return <p className="text-sm italic text-ev-muted">Nothing marked on this page.</p>;
+    return (
+        <div className="space-y-2">
+            {notes.some((n) => n.num) && <p className="text-xs text-ev-muted">Tap a red box on the page, or a note below, to read it.</p>}
+            {notes.map((n) =>
+                n.num ? (
+                    <button
+                        key={n.key}
+                        type="button"
+                        onClick={() => onOpen(n.num!)}
+                        aria-expanded={open === n.num}
+                        className={cn(
+                            "flex w-full items-center gap-2.5 rounded-lg border px-3 py-2.5 text-left text-sm transition-colors active:scale-[0.99]",
+                            open === n.num ? "border-[#d0201a]/40 bg-[#d0201a]/[0.05]" : "border-ev-border bg-ev-surface",
+                        )}
+                    >
+                        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 text-xs font-bold" style={{ borderColor: RED, color: RED }}>
+                            {n.num}
+                        </span>
+                        <span className="min-w-0 flex-1 text-ev-text">{n.label || `Note ${n.num}`}</span>
+                        <span aria-hidden className="text-ev-muted">›</span>
+                    </button>
+                ) : (
+                    <div key={n.key}>{n.node}</div>
+                ),
+            )}
+        </div>
+    );
+}
+
+/** Bottom drawer for one note. No backdrop, so the page above stays tappable: tap box 2 and the drawer shows note 2. */
+function NoteSheet({ note, total, onClose, onStep }: { note: Note | null; total: number; onClose: () => void; onStep: (d: -1 | 1) => void }) {
+    const drag = useDragControls();
+    useEffect(() => {
+        if (!note) return;
+        const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+        window.addEventListener("keydown", onKey);
+        return () => window.removeEventListener("keydown", onKey);
+    }, [note, onClose]);
+    if (typeof document === "undefined") return null;
+    const stepBtn = "flex h-9 w-9 items-center justify-center rounded-full border border-ev-border bg-ev-surface text-base font-semibold text-ev-text disabled:text-ev-muted/40";
+    return createPortal(
+        <AnimatePresence>
+            {note && (
+                <motion.div
+                    key="sheet"
+                    role="dialog"
+                    aria-label={`Note ${note.num} of ${total}`}
+                    initial={{ y: "100%" }}
+                    animate={{ y: 0 }}
+                    exit={{ y: "100%" }}
+                    transition={{ type: "spring", stiffness: 420, damping: 38 }}
+                    drag="y"
+                    dragControls={drag}
+                    dragListener={false}
+                    dragConstraints={{ top: 0, bottom: 0 }}
+                    dragElastic={{ top: 0, bottom: 0.6 }}
+                    onDragEnd={(_, info) => (info.offset.y > 80 || info.velocity.y > 500) && onClose()}
+                    className="fixed inset-x-0 bottom-0 z-50 rounded-t-2xl border-t border-ev-border bg-ev-surface shadow-[0_-8px_30px_rgba(0,0,0,0.12)] md:hidden"
+                    style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
+                >
+                    {/* Drag the top bar down to close; the note text below scrolls normally. */}
+                    <div className="touch-none" onPointerDown={(e) => drag.start(e)}>
+                    <div className="mx-auto mt-2 h-1 w-10 rounded-full bg-ev-border" aria-hidden />
+                    <div className="flex items-center gap-2 px-4 pb-1 pt-2">
+                        <button type="button" className={stepBtn} onClick={() => onStep(-1)} disabled={note.num === 1} aria-label="Previous note">‹</button>
+                        <span className="flex-1 text-center text-xs font-semibold text-ev-muted">
+                            Note {note.num} of {total}
+                        </span>
+                        <button type="button" className={stepBtn} onClick={() => onStep(1)} disabled={note.num === total} aria-label="Next note">›</button>
+                        <button type="button" className={cn(stepBtn, "ml-1")} onClick={onClose} aria-label="Close note">✕</button>
+                    </div>
+                    </div>
+                    <motion.div
+                        key={note.key}
+                        initial={{ opacity: 0, y: 6 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        transition={{ duration: 0.18 }}
+                        className="max-h-[48vh] overflow-y-auto overscroll-contain px-4 pb-4"
+                    >
+                        {note.node}
+                    </motion.div>
+                </motion.div>
+            )}
+        </AnimatePresence>,
+        document.body,
+    );
+}
+
 function Slides({ slides, subPages }: { slides: Slide[]; subPages: SubPage[] }) {
+    const phone = useIsPhone();
     const [active, setActive] = useState(0);
     const [focus, setFocus] = useState<number | null>(null);
+    const [jump, setJump] = useState<{ num: number; at: number } | null>(null);
+    // Phone: the note open in the bottom drawer.
+    const [open, setOpen] = useState<number | null>(null);
     // Slides already shown keep their marks; a new one draws them once.
     const [seen, setSeen] = useState<Set<number>>(() => new Set([0]));
     const show = (i: number) => {
@@ -500,13 +645,35 @@ function Slides({ slides, subPages }: { slides: Slide[]; subPages: SubPage[] }) 
         setSeen((prev) => (prev.has(i) ? prev : new Set(prev).add(i)));
     };
     const trackRef = useRef<HTMLDivElement>(null);
-    const go = (i: number) => {
+    const go = (i: number, keepOpen = false) => {
         const el = trackRef.current;
         if (!el) return;
         const next = Math.max(0, Math.min(slides.length - 1, i));
         el.scrollTo({ left: next * el.clientWidth, behavior: "smooth" });
         show(next);
         setFocus(null);
+        if (!keepOpen) setOpen(null);
+    };
+    const numbered = slides.flatMap((x) => x.notes.filter((n) => n.num));
+    const openNote = open ? numbered.find((n) => n.num === open) ?? null : null;
+    const slideOf = (num: number) => slides.findIndex((x) => x.marks.some((m) => m.num === num));
+    // Keep the open note's box in view above the drawer (top third of the screen).
+    useEffect(() => {
+        if (!open) return;
+        const t = window.setTimeout(() => {
+            const el = trackRef.current?.children[slideOf(open)]?.querySelector<HTMLElement>(`[data-mark="${open}"]`);
+            if (!el) return;
+            const r = el.getBoundingClientRect();
+            const room = window.innerHeight * 0.45;
+            if (r.top < 64 || r.bottom > room) window.scrollBy({ top: r.top - Math.min(140, room / 3), behavior: "smooth" });
+        }, 350);
+        return () => window.clearTimeout(t);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [open]);
+    const openAt = (num: number) => {
+        const si = slideOf(num);
+        if (si >= 0 && si !== active) go(si, true);
+        setOpen(num);
     };
     if (slides.length === 0) return null;
     const cur = slides[Math.min(active, slides.length - 1)];
@@ -547,6 +714,8 @@ function Slides({ slides, subPages }: { slides: Slide[]; subPages: SubPage[] }) 
                     if (i !== active) {
                         show(i);
                         setFocus(null);
+                        // A swipe to another slide closes a note that isn't on it.
+                        if (open && !slides[i]?.marks.some((m) => m.num === open)) setOpen(null);
                     }
                 }}
             >
@@ -554,14 +723,36 @@ function Slides({ slides, subPages }: { slides: Slide[]; subPages: SubPage[] }) 
                     <div key={i} className="w-full shrink-0 snap-start px-0.5">
                         <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_minmax(300px,400px)] md:gap-4">
                             <div className="self-start overflow-hidden rounded-lg border border-ev-border">
-                                <PageImage sp={subPages[s.sp]} marks={s.marks} active={i === active ? focus : null} drawn={seen.has(i)} />
+                                <PageImage
+                                    sp={subPages[s.sp]}
+                                    marks={s.marks}
+                                    active={i === active ? (phone ? open : focus) : null}
+                                    drawn={seen.has(i)}
+                                    onPick={(num) => {
+                                        if (phone) return openAt(num);
+                                        setFocus(num);
+                                        setJump({ num, at: Date.now() });
+                                    }}
+                                />
                             </div>
-                            <NotesColumn notes={s.notes} onActive={(n) => i === active && setFocus(n)} />
+                            {phone ? (
+                                <PhoneNotes notes={s.notes} open={open} onOpen={openAt} />
+                            ) : (
+                                <NotesColumn notes={s.notes} onActive={(n) => i === active && setFocus(n)} jump={i === active ? jump : null} />
+                            )}
                         </div>
                     </div>
                 ))}
             </div>
             {nav}
+            {/* Room so the last notes aren't hidden under the drawer. */}
+            {phone && open && <div className="h-[50vh]" aria-hidden />}
+            <NoteSheet
+                note={phone ? openNote : null}
+                total={numbered.length}
+                onClose={() => setOpen(null)}
+                onStep={(d) => open && openAt(Math.max(1, Math.min(numbered.length, open + d)))}
+            />
         </div>
     );
 }

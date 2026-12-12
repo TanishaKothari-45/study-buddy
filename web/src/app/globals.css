@@ -43,6 +43,8 @@
   /* Same orange, darker, for small text: 4.95:1 on the oat background
      (the button orange is only 3.2:1, too light for 12–14px text) */
   --accent-ink: 18 70% 42%;
+  /* Amber text for "weak", "medium", "evidence incomplete": darker than the fill amber (3:1) so 12px labels read */
+  --warning-ink: 34 82% 33%;
 
   --sidebar-bg: 40 30% 96%;
   --sidebar-active: 30 30% 90%;
@@ -80,6 +82,7 @@
   /* Gold/Amber Glow */
   --accent-hover: 35 80% 48%;
   --accent-ink: 35 75% 55%;
+  --warning-ink: 38 85% 60%;
 
   --sidebar-bg: 220 12% 12%;
   --sidebar-active: 220 10% 18%;
@@ -106,6 +109,7 @@
 /* Orange text uses the darker ink shade so small labels stay readable.
    Buttons, rings and fills keep the brighter brand orange. */
 .text-ev-accent { color: hsl(var(--accent-ink)); }
+.text-ev-warning { color: hsl(var(--warning-ink)); }
 
 body {
   background-color: hsl(var(--bg));

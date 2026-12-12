@@ -281,10 +281,11 @@ export function SeverityTag({ severity }: { severity?: string }) {
     Severity leads in its colour; "Top fix", the status and evidence follow in grey. */
 export function NoteTags({ severity, top, status, verdict, evidence }: { severity?: string; top?: boolean; status?: string; verdict?: string; evidence?: string }) {
     const sev = severity === "critical" ? { label: "Critical", cls: "text-ev-danger" } : severity && SEVERITY_STYLE[severity] ? { label: SEVERITY_STYLE[severity].label, cls: SEVERITY_TEXT[severity] } : null;
-    const rest: string[] = [];
-    if (status && status !== "covered") rest.push(status);
-    if (verdict && verdict !== status) rest.push(verdict);
-    if (evidence && evidence !== "not needed") rest.push(`evidence ${evidence}`);
+    // Status, verdict and evidence get their own colour too, so they don't get lost in grey.
+    const rest: { text: string; cls: string }[] = [];
+    if (status && status !== "covered") rest.push({ text: status, cls: TAG_TEXT[status] ?? "text-ev-muted" });
+    if (verdict && verdict !== status) rest.push({ text: verdict, cls: TAG_TEXT[verdict] ?? "text-ev-muted" });
+    if (evidence && evidence !== "not needed") rest.push({ text: `evidence ${evidence}`, cls: TAG_TEXT[`evidence ${evidence}`] ?? "text-ev-warning" });
     if (!sev && !top && rest.length === 0) return null;
     return (
         <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs font-medium text-ev-muted">
@@ -296,13 +297,21 @@ export function NoteTags({ severity, top, status, verdict, evidence }: { severit
             )}
             {top && <span className="font-semibold text-ev-accent">★ Top fix</span>}
             {rest.map((r) => (
-                <span key={r} className="first-letter:uppercase">{r}</span>
+                <span key={r.text} className={cn("font-semibold first-letter:uppercase", r.cls)}>{r.text}</span>
             ))}
         </p>
     );
 }
 
 const SEVERITY_TEXT: Record<string, string> = { high: "text-ev-danger", medium: "text-ev-warning", low: "text-ev-muted" };
+const TAG_TEXT: Record<string, string> = {
+    missing: "text-ev-danger",
+    weak: "text-ev-warning",
+    "wrong fact": "text-ev-danger",
+    "off-topic": "text-ev-text",
+    "evidence missing": "text-ev-danger",
+    "evidence incomplete": "text-ev-warning",
+};
 
 export const VERDICT_STYLE: Record<string, string> = {
     weak: "bg-ev-warning/10 text-ev-warning",
