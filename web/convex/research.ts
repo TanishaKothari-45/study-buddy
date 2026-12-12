@@ -118,6 +118,17 @@ export type Research = {
    * nightly blind comparison. Students see `findings`, not this.
    */
   library_shadow?: { mode: "shadow"; findings: ResearchFinding[]; webSearchesNeeded: number; reviewed?: boolean };
+  /**
+   * Question bank only (convex/bankResearch.ts): research planned from the question
+   * alone and shared by every student who answers it, plus this student's own
+   * fact-check. Never set for typed questions.
+   */
+  shared?: {
+    questionId: string;
+    researchedAt: number;
+    reused: boolean;
+    factCheck: { status: "completed" | "skipped" | "failed"; facts: string[]; searches: number; inputTokens: number; outputTokens: number; error?: string };
+  };
 };
 
 const ANGLES = Object.keys(ANGLE_LABELS) as Angle[];
@@ -387,6 +398,8 @@ export function planUserMessage(question: string, marks: number | null | undefin
 
 type ResearchOpts = {
   question: string;
+  /** Question bank only: research is shared by every student, so the search step is told it plans from the question alone. */
+  sharedQuestion?: boolean;
   marks?: number | null;
   answerPoints: string[];
   gsPaper?: GsPaper | null;
@@ -466,7 +479,9 @@ export async function runResearch(opts: ResearchOpts): Promise<Research> {
 async function runResearchSteps(opts: ResearchOpts, span: Observation | undefined): Promise<Research> {
   const maxFindings = 9;
   const maxMustUse = opts.marks === 10 ? 3 : 4;
-  const answerBlock = opts.answerPoints.length
+  const answerBlock = opts.sharedQuestion
+    ? "\n\n(This research is shared by every student who answers this question, so it is planned from the question alone. Students' own facts are checked separately.)"
+    : opts.answerPoints.length
     ? `\n\nWhat the student wrote (main points, in order):\n${opts.answerPoints.map((p, i) => `${i + 1}. ${p}`).join("\n")}`
     : "\n\n(The student's answer could not be read; plan from the question alone and mark every angle as a gap.)";
   const today = todayInIndia();
@@ -1141,7 +1156,11 @@ export function researchForGradingPrompt(r: Research): string {
       .map(
         (f) =>
           `- ${ids.get(f)} [${f.dimension || "question"}] ${f.finding} · Status: ${f.status || "n/a"} · ${meta(f)}` +
-          (p === "must-use" ? `\n  Fits: ${f.student_line ? `"${f.student_line}"` : "gap: nothing in the answer"}` : ""),
+          (p === "must-use"
+            ? r.shared
+              ? "\n  Fits: decide from the student's answer which point this supports, or whether it is a gap."
+              : `\n  Fits: ${f.student_line ? `"${f.student_line}"` : "gap: nothing in the answer"}`
+            : ""),
       );
   // The research planner's outline of what an ideal answer needs, as a cross-check for the blueprint.
   const idealOutline = r.plan?.ideal_needs?.length

@@ -94,6 +94,17 @@ export default defineSchema({
     .index("by_user", ["userId", "createdAt"])
     .index("by_status", ["status"]),
 
+  /**
+   * Question bank only: current-affairs research planned from the question alone,
+   * shared by every student who picks that question (convex/bankResearch.ts).
+   * Made on the first pick, refreshed after BANK_RESEARCH_TTL_DAYS.
+   */
+  bankResearch: defineTable({
+    questionId: v.string(),
+    research: v.any(),
+    promptVersion: v.string(),
+    createdAt: v.number(),
+  }).index("by_question", ["questionId", "createdAt"]),
   evaluations: defineTable({
     userId: v.id("users"),
     mode: v.literal("single"),
@@ -108,6 +119,8 @@ export default defineSchema({
     stage: v.optional(evaluationStage),
     /** The question the student typed, if any. Otherwise Gemini reads it from the files. */
     providedQuestion: v.optional(v.string()),
+    /** Set when the student picked a past-year question from the bank (convex/questionBank). */
+    bankQuestionId: v.optional(v.string()),
     files: v.array(
       v.object({
         storageId: v.id("_storage"),
@@ -148,6 +161,8 @@ export default defineSchema({
     .index("by_user", ["userId", "createdAt"])
     .index("by_user_paper", ["userId", "analysis.gsPaper", "createdAt"])
     .index("by_user_status", ["userId", "status"])
+    .index("by_user_bank", ["userId", "bankQuestionId", "createdAt"])
+    .index("by_bank_question", ["bankQuestionId", "createdAt"])
     .index("by_status", ["status"])
     .index("by_judge_status", ["judgeStatus"]),
 
