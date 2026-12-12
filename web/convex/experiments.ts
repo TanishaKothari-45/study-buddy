@@ -598,6 +598,8 @@ export const compareSearch = internalAction({
 // the finding sets blind and ranks them.
 //
 //   npx convex run experiments:compareSearchModels '{"count": 5}'
+//   One answer per run (stays under Convex's 10-minute action limit):
+//   npx convex run experiments:compareSearchModels '{"count": 1, "skip": 2}'
 // ---------------------------------------------------------------------------
 
 type ModelVariant = { key: string; label: string; model: string; maxQueries: number; writerModel?: string };
@@ -680,8 +682,8 @@ async function compareModelsBlind(apiKey: string, context: string, runs: ModelRu
 }
 
 export const compareSearchModels = internalAction({
-  args: { count: v.optional(v.number()) },
-  handler: async (ctx, { count }) => {
+  args: { count: v.optional(v.number()), skip: v.optional(v.number()) },
+  handler: async (ctx, { count, skip }) => {
     const apiKey = cleanKey(process.env.ANTHROPIC_API_KEY);
     if (!apiKey) throw new Error("ANTHROPIC_API_KEY must be set.");
     const n = count ?? 5;
@@ -692,13 +694,13 @@ export const compareSearchModels = internalAction({
       gsPaper: string | null;
       answerPoints: string[];
       storedPlan: unknown;
-    }[] = await ctx.runQuery(internal.experimentsData.recentForPlanTest, { count: n * 3 });
+    }[] = await ctx.runQuery(internal.experimentsData.recentForPlanTest, { count: (n + (skip ?? 0)) * 3 });
     const items = all
       .filter((i) => {
         const p = i.storedPlan as { angles?: { queries?: string[] }[] } | null;
         return !!p?.angles?.some((a) => a.queries?.length);
       })
-      .slice(0, n);
+      .slice(skip ?? 0, (skip ?? 0) + n);
     if (items.length === 0) throw new Error("No completed evaluations with a saved research plan to test on.");
     const today = todayInIndia();
 
