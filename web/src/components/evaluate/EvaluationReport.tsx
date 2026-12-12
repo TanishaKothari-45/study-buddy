@@ -277,6 +277,33 @@ export function SeverityTag({ severity }: { severity?: string }) {
     return <span className={cn("rounded-full px-2 py-0.5 text-[11px] font-semibold", style.badge)}>{style.label}</span>;
 }
 
+/** The small labels on a note, as one quiet line of text instead of a row of pills. Same in both views.
+    Severity leads in its colour; "Top fix", the status and evidence follow in grey. */
+export function NoteTags({ severity, top, status, verdict, evidence }: { severity?: string; top?: boolean; status?: string; verdict?: string; evidence?: string }) {
+    const sev = severity === "critical" ? { label: "Critical", cls: "text-ev-danger" } : severity && SEVERITY_STYLE[severity] ? { label: SEVERITY_STYLE[severity].label, cls: SEVERITY_TEXT[severity] } : null;
+    const rest: string[] = [];
+    if (status && status !== "covered") rest.push(status);
+    if (verdict && verdict !== status) rest.push(verdict);
+    if (evidence && evidence !== "not needed") rest.push(`evidence ${evidence}`);
+    if (!sev && !top && rest.length === 0) return null;
+    return (
+        <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs font-medium text-ev-muted">
+            {sev && (
+                <span className={cn("inline-flex items-center gap-1 font-semibold", sev.cls)}>
+                    <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-current" />
+                    {sev.label}
+                </span>
+            )}
+            {top && <span className="font-semibold text-ev-accent">★ Top fix</span>}
+            {rest.map((r) => (
+                <span key={r} className="first-letter:uppercase">{r}</span>
+            ))}
+        </p>
+    );
+}
+
+const SEVERITY_TEXT: Record<string, string> = { high: "text-ev-danger", medium: "text-ev-warning", low: "text-ev-muted" };
+
 export const VERDICT_STYLE: Record<string, string> = {
     weak: "bg-ev-warning/10 text-ev-warning",
     "off-topic": "bg-ev-subtle text-ev-muted",
@@ -296,16 +323,7 @@ function YourLine({ line }: { line: AnyRecord }) {
     const note = asText(line.margin_note);
     return (
         <div className="space-y-1 rounded-lg bg-ev-subtle p-3 text-sm">
-            <div className="flex flex-wrap items-center gap-1.5">
-                {asText(line.verdict) && (
-                    <span className={cn("rounded-full px-2 py-0.5 text-[11px] font-semibold capitalize", VERDICT_STYLE[line.verdict] ?? "bg-ev-subtle text-ev-muted")}>
-                        {line.verdict}
-                    </span>
-                )}
-                {evidence && evidence !== "not needed" && (
-                    <span className="rounded-full bg-ev-info/10 px-2 py-0.5 text-[11px] font-semibold text-ev-info">Evidence {evidence}</span>
-                )}
-            </div>
+            <NoteTags verdict={asText(line.verdict)} evidence={evidence} />
             {photo ? (
                 <div className="space-y-1.5 pt-1">
                     <PhotoStrip url={photo.url} box={photo.box} alt={`You wrote: ${asText(line.you_wrote)}`} />
@@ -339,18 +357,18 @@ export function FixOptions({ options }: { options: unknown }) {
     if (list.length === 0) return null;
     return (
         <div className="mt-1 rounded-md bg-ev-success/5 px-3 py-2">
-            <p className="text-xs font-semibold uppercase tracking-wide text-ev-success">Or pick from</p>
-            <ul className="mt-1 space-y-1">
+            <p className="text-xs font-semibold text-ev-success">Or use one of these</p>
+            <div role="list" className="mt-1 space-y-1">
                 {list.map((o, i) => (
-                    <li key={i} className="flex gap-2 text-ev-text/90">
+                    <div role="listitem" key={i} className="flex gap-2 text-ev-text/90">
                         <span aria-hidden className="text-ev-success">•</span>
                         <span>
                             {o.add}
                             {asText(o.where) && <span className="text-ev-muted"> · {o.where}</span>}
                         </span>
-                    </li>
+                    </div>
                 ))}
-            </ul>
+            </div>
         </div>
     );
 }
@@ -453,13 +471,8 @@ function ReviewItem({ it, isTop, ideal }: { it: AnyRecord; isTop: boolean; ideal
         <div className={cn("flex gap-3", covered ? "py-2" : "py-3")}>
             <Icon className={cn("mt-0.5 h-5 w-5 shrink-0", st.color)} aria-label={st.label} />
             <div className="min-w-0 flex-1 space-y-1.5">
-                <div className="flex flex-wrap items-center gap-2">
-                    <p className={cn("font-semibold", covered ? "text-ev-muted" : "text-ev-text")}>{asText(it.element) || asText(it.ideal_line) ? <ItemTitle it={it} /> : st.label}</p>
-                    {!covered && <SeverityTag severity={asText(it.severity)} />}
-                    {isTop && (
-                        <span className="rounded-full bg-ev-accent/15 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-ev-accent">Top fix</span>
-                    )}
-                </div>
+                <p className={cn("font-semibold", covered ? "text-ev-muted" : "text-ev-text")}>{asText(it.element) || asText(it.ideal_line) ? <ItemTitle it={it} /> : st.label}</p>
+                {!covered && <NoteTags severity={asText(it.severity)} top={isTop} status={asText(it.status)} />}
                 <RowInfo it={it} ideal={ideal} />
                 {/* With the student's lines listed, the fixes live on those lines. */}
                 {!covered && lines.length === 0 && asText(it.fix) && (
@@ -512,7 +525,7 @@ export function IdealLines({ group, structure }: { group: string; structure: Any
     if (ideal.length === 0) return null;
     return (
         <div className="mt-1.5 space-y-1 rounded-md bg-ev-success/5 px-2.5 py-2 text-sm">
-            <p className="text-[11px] font-semibold uppercase tracking-wide text-ev-success">The ideal</p>
+            <p className="text-xs font-semibold text-ev-success">The ideal</p>
             {ideal.map((l, i) => (
                 <p key={i} className="text-ev-text/90">
                     {l.label && <span className="font-semibold text-ev-text">{l.label}: </span>}
@@ -533,7 +546,7 @@ function AnswerVsIdeal({ groups, top, structure }: { groups: AnyRecord[]; top: S
         <div className="space-y-6">
             {groups.map((g, gi) => (
                 <div key={gi}>
-                    <h4 className="text-sm font-semibold italic text-ev-text">{asText(g.group) || `Part ${gi + 1}`}</h4>
+                    <h4 className="text-[15px] font-semibold text-ev-text">{asText(g.group) || `Part ${gi + 1}`}</h4>
                     {asText(g.summary) && <GroupSummary text={g.summary} lead="In short:" />}
                     {/* Labelled runs fold each ideal line into its row; older runs keep the ideal as one box. */}
                     {!hasLabels(g) && <IdealLines group={asText(g.group)} structure={structure} />}

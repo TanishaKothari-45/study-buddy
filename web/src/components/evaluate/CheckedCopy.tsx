@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils";
 import { idealFor } from "@/lib/blueprintLines";
 import { AFTER_PREFIX, SPACE_PREFIX, insertKey, quoteFromWhere } from "@convex/evaluation/lineBoxes";
 import { MarginNote, photoKey, usePhotoPages } from "@/components/evaluate/PhotoStrip";
-import { FixOptions, GroupSummary, IdealLines, ItemTitle, RowInfo, hasLabels, idealTextFor, SeverityTag, VERDICT_STYLE, YouDrew } from "@/components/evaluate/EvaluationReport";
+import { FixOptions, GroupSummary, IdealLines, ItemTitle, NoteTags, RowInfo, hasLabels, idealTextFor, SeverityTag, VERDICT_STYLE, YouDrew } from "@/components/evaluate/EvaluationReport";
 
 /* The whole answer, page by page, like a checked copy: numbered red boxes on the
    student's own lines, and every note beside the line (laptop) or right under it
@@ -26,10 +26,11 @@ type Note = { key: string; boxed: boolean; node: ReactNode; num?: number };
 type MarkKind = "box" | "after" | "space";
 type Mark = { box: Box; num: number; kind: MarkKind };
 
-function Card({ num, title, tone = "red", children }: { num?: number; title?: ReactNode; tone?: "red" | "green" | "blue"; children: ReactNode }) {
-    const border = tone === "red" ? "border-l-[#d0201a]" : tone === "green" ? "border-l-ev-success" : "border-l-ev-info";
+function Card({ num, title, tone = "red", children }: { num?: number; title?: ReactNode; tone?: "red" | "green" | "blue" | "plain"; children: ReactNode }) {
+    // Notes read like margin comments: a coloured rule on the left, no card shadow.
+    const border = tone === "red" ? "#d0201a" : tone === "green" ? "hsl(var(--success))" : tone === "blue" ? "hsl(var(--info))" : "transparent";
     return (
-        <div className={cn("space-y-1.5 rounded-r-lg border-l-[3px] bg-ev-surface px-3 py-2.5 text-sm leading-relaxed shadow-sm", border)}>
+        <div className={cn("space-y-1.5 border-l-[3px] px-3 py-2.5 text-sm leading-relaxed", tone === "plain" ? "px-0" : "rounded-r-lg bg-ev-surface")} style={{ borderLeftColor: border }}>
             {(num || title) && (
                 <div className="flex flex-wrap items-center gap-2">
                     {num ? (
@@ -59,26 +60,16 @@ function Fix({ label = "Fix", text }: { label?: string; text: unknown }) {
     );
 }
 
-const TopFix = () => <Chip cls="bg-ev-accent/15 text-ev-accent uppercase tracking-wide">Top fix</Chip>;
-const StatusChip = ({ status }: { status: unknown }) =>
-    asText(status) ? <Chip cls={status === "missing" ? "bg-ev-danger/10 text-ev-danger" : "bg-ev-warning/10 text-ev-warning"}>{asText(status)}</Chip> : null;
-
 function LineNote({ line, item, num, top, first, ideal }: { line: AnyRecord; item: AnyRecord; num?: number; top?: boolean; first?: boolean; ideal?: string }) {
     const evidence = asText(line.evidence);
     return (
         <Card
             num={num}
             title={
-                <>
-                    {asText(line.margin_note) && <MarginNote>{line.margin_note}</MarginNote>}
-                    <SeverityTag severity={asText(item.severity)} />
-                    {top && <TopFix />}
-                    {asText(item.status) !== asText(line.verdict) && <StatusChip status={item.status} />}
-                    {asText(line.verdict) && <Chip cls={VERDICT_STYLE[line.verdict]}>{line.verdict}</Chip>}
-                    {evidence && evidence !== "not needed" && <Chip cls="bg-ev-info/10 text-ev-info">Evidence {evidence}</Chip>}
-                </>
+                asText(line.margin_note) ? <MarginNote>{line.margin_note}</MarginNote> : undefined
             }
         >
+            <NoteTags severity={asText(item.severity)} top={top} status={asText(item.status)} verdict={asText(line.verdict)} evidence={evidence} />
             <p className="text-xs font-semibold text-ev-muted"><ItemTitle it={item} /></p>
             {first && <RowInfo it={item} ideal={ideal} />}
             {!num && asText(line.you_wrote) && <p className="italic text-ev-muted">“{line.you_wrote}”</p>}
@@ -94,15 +85,11 @@ function MissingNote({ item, top, num, ideal }: { item: AnyRecord; top?: boolean
         <Card
             num={num}
             title={
-                <>
-                    <MarginNote>{num ? "Add here" : "^"} {item.status === "missing" ? "Missing" : "Weak"}: {asText(item.element)}</MarginNote>
-                    <SeverityTag severity={asText(item.severity)} />
-                    {top && <TopFix />}
-                    <StatusChip status={item.status} />
-                </>
+                <MarginNote>{num ? "Add here: " : "^ "}{asText(item.element)}</MarginNote>
             }
         >
-            {asText(item.ideal_line) && <p className="text-xs font-semibold text-ev-muted"><ItemTitle it={item} /></p>}
+            <NoteTags severity={asText(item.severity)} top={top} status={asText(item.status)} />
+            {asText(item.ideal_line) && <p className="text-xs font-semibold text-ev-muted">{asText(item.ideal_line)}</p>}
             <RowInfo it={item} ideal={ideal} />
             <Fix text={item.fix} />
             <FixOptions options={item.options} />
@@ -293,7 +280,7 @@ export function CheckedCopy({ fb, top }: { fb: AnyRecord; top: Set<AnyRecord> })
             key: `s${gi}`,
             spot: null,
             node: () => (
-                <Card title={<span className="text-sm font-semibold italic text-ev-text">{asText(g.group)}</span>}>
+                <Card tone="plain" title={<span className="text-[15px] font-semibold text-ev-text">{asText(g.group)}</span>}>
                     {asText(g.summary) && <GroupSummary text={g.summary} lead="In short:" />}
                     {!hasLabels(g) && <IdealLines group={asText(g.group)} structure={structure} />}
                 </Card>
@@ -307,7 +294,7 @@ export function CheckedCopy({ fb, top }: { fb: AnyRecord; top: Set<AnyRecord> })
                     key: `c${gi}-${ii}`,
                     spot: null,
                     node: () => (
-                        <Card tone="green" title={<span className="font-semibold text-ev-success">✓ <ItemTitle it={it} /></span>}>
+                        <Card tone="plain" title={<span className="font-medium text-ev-text/80"><span className="text-ev-success">✓</span> <ItemTitle it={it} /></span>}>
                             <RowInfo it={it} ideal={ideal} />
                         </Card>
                     ),
@@ -450,7 +437,7 @@ export function CheckedCopy({ fb, top }: { fb: AnyRecord; top: Set<AnyRecord> })
             <Slides slides={slides} subPages={subPages} />
             {tail.length > 0 && (
                 <div className="space-y-2 rounded-xl border border-ev-border p-3">
-                    <p className="text-xs font-semibold uppercase tracking-wide text-ev-muted">Other notes (not placed on a page)</p>
+                    <p className="text-sm font-semibold text-ev-muted">Other notes (not placed on a page)</p>
                     {tail.map((n) => <div key={n.key}>{n.node}</div>)}
                 </div>
             )}
@@ -532,7 +519,7 @@ function Slides({ slides, subPages }: { slides: Slide[]; subPages: SubPage[] }) 
         <div className="flex items-center justify-center gap-3">
             <button type="button" className={navBtn} onClick={() => go(active - 1)} disabled={active === 0} aria-label="Previous">‹</button>
             <div className="flex flex-col items-center gap-1">
-                <span className="text-xs font-semibold uppercase tracking-wide text-ev-muted">{label}</span>
+                <span className="text-xs font-semibold text-ev-muted">{label}</span>
                 <span className="flex flex-wrap justify-center gap-1">
                     {slides.map((x, i) => (
                         <button
