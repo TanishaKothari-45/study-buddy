@@ -388,6 +388,8 @@ type ResearchOpts = {
   searchModel?: string;
   /** Lower the search cap below MAX_QUERIES (experiments). */
   maxQueries?: number;
+  /** Experiments: set the query cap outright, even above MAX_QUERIES. */
+  queryCapOverride?: number;
   /** Two-step search (experiments): the search model copies exact passages, then this model writes the findings. */
   writerModel?: string;
   /** Experiments: run the search step on Gemini with Google Search instead of Claude. */
@@ -438,7 +440,7 @@ async function runResearchSteps(opts: ResearchOpts, span: Observation | undefine
   const today = todayInIndia();
   const model = process.env.RESEARCH_MODEL || DEFAULT_RESEARCH_MODEL;
   const searchModel = opts.searchModel || process.env.RESEARCH_SEARCH_MODEL || DEFAULT_SEARCH_MODEL;
-  const queryCap = Math.min(MAX_QUERIES, opts.maxQueries ?? MAX_QUERIES);
+  const queryCap = opts.queryCapOverride ?? Math.min(MAX_QUERIES, opts.maxQueries ?? MAX_QUERIES);
   // Haiku has no server-side refusal fallback; only send it to models that take it.
   const fallbackParams = searchModel.startsWith("claude-haiku") ? {} : { betas: [FALLBACK_BETA], fallbacks: "default" as const };
   // Effort for the search step. Override with RESEARCH_SEARCH_EFFORT (low, medium, high, xhigh, max).
@@ -506,13 +508,24 @@ async function runResearchSteps(opts: ResearchOpts, span: Observation | undefine
   if (planMsg.stop_reason === "refusal") throw new Error("The research planner declined this question.");
   plan = JSON.parse(planText) as ResearchPlan;
   }
-  // Keep at most MAX_QUERIES queries, spent in job order (fact-checks first).
+  // Keep at most queryCap queries, shared out evenly so no angle is dropped: every angle
+  // (fact-checks first) gets its first query, then its second, and so on, until the cap.
+  // E.g. 8 queries over 4 angles = 2-2-2-2, not 3-3-2-0.
   plan.angles.sort((a, b) => (JOB_ORDER[a.job ?? "extra"] ?? 2) - (JOB_ORDER[b.job ?? "extra"] ?? 2));
+  const keep = plan.angles.map(() => 0);
   let budget = queryCap;
-  for (const a of plan.angles) {
-    a.queries = a.queries.slice(0, Math.max(0, budget));
-    budget -= a.queries.length;
+  for (let round = 0; budget > 0; round++) {
+    let added = false;
+    plan.angles.forEach((a, i) => {
+      if (budget > 0 && a.queries.length > round) {
+        keep[i]++;
+        budget--;
+        added = true;
+      }
+    });
+    if (!added) break;
   }
+  plan.angles.forEach((a, i) => (a.queries = a.queries.slice(0, keep[i])));
   plan.angles = plan.angles.filter((a) => a.queries.length > 0 || plan.is_static);
 
   const subtopic = findSubtopic(plan.subtopic_id);

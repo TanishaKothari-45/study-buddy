@@ -897,8 +897,8 @@ async function blindPair(apiKey: string, context: string, a: Research | null, b:
 }
 
 export const compareGeminiSearch = internalAction({
-  args: { count: v.optional(v.number()), skip: v.optional(v.number()), freshSonnet: v.optional(v.boolean()) },
-  handler: async (ctx, { count, skip, freshSonnet }) => {
+  args: { count: v.optional(v.number()), skip: v.optional(v.number()), freshSonnet: v.optional(v.boolean()), queries: v.optional(v.number()) },
+  handler: async (ctx, { count, skip, freshSonnet, queries }) => {
     // Default: run Sonnet again now on the same plan and cap, instead of the saved (older, sometimes 12-search) research.
     const fresh = freshSonnet ?? true;
     const apiKey = cleanKey(process.env.ANTHROPIC_API_KEY);
@@ -935,6 +935,7 @@ export const compareGeminiSearch = internalAction({
           answerPoints: item.answerPoints,
           gsPaper: item.gsPaper as GsPaper | null,
           apiKey,
+          queryCapOverride: queries,
         };
         // Each run gets its own copy of the plan (runResearch trims it to the search cap in place).
         const [g, s] = await Promise.all([
