@@ -640,6 +640,16 @@ ${planForSearch}`,
     const perAngleMustUse = Math.max(1, Math.ceil(maxMustUse / Math.max(1, plan.angles.length)));
     let gIn = 0;
     let gOut = 0;
+    // Token split for the report: prompt text, search results fed back, thinking, written answer, cached.
+    const gSplit = { prompt: 0, searchResults: 0, thinking: 0, written: 0, cached: 0, calls: 0 };
+    const split = (um: { promptTokenCount?: number; toolUsePromptTokenCount?: number; thoughtsTokenCount?: number; candidatesTokenCount?: number; cachedContentTokenCount?: number } | undefined) => {
+      gSplit.prompt += um?.promptTokenCount ?? 0;
+      gSplit.searchResults += um?.toolUsePromptTokenCount ?? 0;
+      gSplit.thinking += um?.thoughtsTokenCount ?? 0;
+      gSplit.written += um?.candidatesTokenCount ?? 0;
+      gSplit.cached += um?.cachedContentTokenCount ?? 0;
+      gSplit.calls++;
+    };
     let gSearches = 0;
     let chunkCount = 0;
     let noSearchRetries = 0;
@@ -674,6 +684,7 @@ ${planForSearch}`,
             const um = r.usageMetadata;
             gIn += (um?.promptTokenCount ?? 0) + (um?.toolUsePromptTokenCount ?? 0);
             gOut += (um?.candidatesTokenCount ?? 0) + (um?.thoughtsTokenCount ?? 0);
+            split(um);
           };
           const searched = (r: Awaited<ReturnType<typeof call>>) => (r.candidates?.[0]?.groundingMetadata?.webSearchQueries?.length ?? 0) > 0;
           // Default: every query goes alone (Gemini searches single requests reliably; a batch call
@@ -719,6 +730,7 @@ ${planForSearch}`,
             const u = res.usageMetadata;
             gIn += (u?.promptTokenCount ?? 0) + (u?.toolUsePromptTokenCount ?? 0);
             gOut += (u?.candidatesTokenCount ?? 0) + (u?.thoughtsTokenCount ?? 0);
+            split(u);
             const gm = res.candidates?.[0]?.groundingMetadata;
             const qs = gm?.webSearchQueries ?? [];
             gSearches += qs.length;
@@ -784,7 +796,7 @@ ${planForSearch}`,
       sources_seen: [...seen.values()].slice(0, 40),
       marks: opts.marks ?? null,
       answer_points: opts.answerPoints,
-      note: `Gemini v8 (${opts.geminiSearch.batch ? "batch first" : "one query per call"}, thinking ${opts.geminiSearch.thinking ?? "low"}): ${plan.angles.length} angles, ${totalQueries} planned queries, ${gSearches} Google searches (${new Set(queriesRun.map((q) => q.toLowerCase().trim())).size} distinct), ${chunkCount} grounding sources, ${noSearchRetries} planned queries skipped at first and re-sent alone${missedQueries.length ? ` (${missedQueries.join("; ")})` : ""}${neverSearched.length ? `, never searched even alone: ${neverSearched.join("; ")}` : ""}${anglesWithoutSearch.length ? `, dropped (never searched): ${anglesWithoutSearch.join("; ")}` : ""}.`,
+      note: `Tokens over ${gSplit.calls} calls: prompt ${gSplit.prompt}, search results ${gSplit.searchResults}, thinking ${gSplit.thinking}, written ${gSplit.written}, cached ${gSplit.cached}. Gemini v8 (${opts.geminiSearch.batch ? "batch first" : "one query per call"}, thinking ${opts.geminiSearch.thinking ?? "low"}): ${plan.angles.length} angles, ${totalQueries} planned queries, ${gSearches} Google searches (${new Set(queriesRun.map((q) => q.toLowerCase().trim())).size} distinct), ${chunkCount} grounding sources, ${noSearchRetries} planned queries skipped at first and re-sent alone${missedQueries.length ? ` (${missedQueries.join("; ")})` : ""}${neverSearched.length ? `, never searched even alone: ${neverSearched.join("; ")}` : ""}${anglesWithoutSearch.length ? `, dropped (never searched): ${anglesWithoutSearch.join("; ")}` : ""}.`,
       usage: { inputTokens: gIn, outputTokens: gOut, searches: gSearches },
     };
   }
