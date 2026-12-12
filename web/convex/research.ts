@@ -264,11 +264,11 @@ ${FINDINGS_JSON_FORMAT}`;
 }
 
 /** Search step on Gemini with Google Search (experiments). Same plan, same finding rules and JSON. */
-function geminiSearchSystemPrompt(today: string, maxFindings: number, maxMustUse: number, maxSearches: number) {
+function geminiSearchSystemPrompt(today: string, maxFindings: number, maxMustUse: number, maxSearches: number, sources: string[]) {
   return searchSystemPrompt(today, maxFindings, maxMustUse, maxSearches)
     .replace("with the web_search tool", "with Google Search")
     .concat(
-      "\n\nPrefer official and reputed sources (government sites such as pib.gov.in and ministry sites, PRS, courts, regulators, RBI, NITI Aayog, UN bodies, established newspapers). Do not use coaching-institute or exam-prep sites as sources. For url, give the real page address of the source.",
+      `\n\nSOURCES. Search only this subtopic's trusted sources: ${sources.join(", ")}. Write every Google query with site: filters for the 3 to 5 of these sites most likely to carry that development, joined by OR (for example: NDPS amendment 2025 site:pib.gov.in OR site:prsindia.org OR site:narcoticsindia.nic.in). If a query returns nothing useful, run it once more with other sites from the list. Never use coaching-institute or exam-prep sites, blogs or aggregators. For url, give the real page address of the source.`,
     );
 }
 
@@ -580,7 +580,7 @@ ${planForSearch}`,
             model: gModel,
             contents: [{ role: "user", parts: [{ text: `${header}\nResearch plan (this call covers ONE angle; search every query listed):\n${line}` }] }],
             config: {
-              systemInstruction: geminiSearchSystemPrompt(today, 3, perAngleMustUse, a.queries.length),
+              systemInstruction: geminiSearchSystemPrompt(today, 2, perAngleMustUse, a.queries.length * 2, allowed),
               tools: [{ googleSearch: {} }],
             },
           });
@@ -617,8 +617,13 @@ ${planForSearch}`,
       }),
     );
     const PRI: Record<string, number> = { "must-use": 0, useful: 1, optional: 2 };
-    const merged = perAngle
-      .flat()
+    // Every angle keeps its best finding first; the rest fill up by priority.
+    const byPri = (list: ResearchFinding[]) =>
+      [...list].sort((x, y) => (PRI[x.priority ?? "optional"] ?? 2) - (PRI[y.priority ?? "optional"] ?? 2));
+    const firsts = perAngle.map((l) => byPri(l)[0]).filter((f): f is ResearchFinding => !!f);
+    const rest = byPri(perAngle.flatMap((l) => byPri(l).slice(1)));
+    const merged = [...firsts, ...rest]
+      .slice(0, maxFindings)
       .sort(
         (x, y) =>
           (x.job === "fact_check" ? -1 : 0) - (y.job === "fact_check" ? -1 : 0) ||
@@ -627,7 +632,7 @@ ${planForSearch}`,
     // Keep the overall must-use cap.
     let mu = 0;
     for (const f of merged) if (f.priority === "must-use" && f.job !== "fact_check" && ++mu > maxMustUse) f.priority = "useful";
-    const gFindings = merged.slice(0, maxFindings);
+    const gFindings = merged;
     return {
       status: "completed",
       model,
