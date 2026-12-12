@@ -5,7 +5,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AnimatePresence, MotionConfig, motion } from "framer-motion";
 import { useMutation, useQuery } from "convex/react";
 import { ConvexError } from "convex/values";
-import { AlertCircle, ArrowLeft, Loader2, Plus, Sparkles, XCircle } from "lucide-react";
+import { AlertCircle, ArrowLeft, BookOpen, Loader2, Plus, Sparkles, XCircle } from "lucide-react";
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
 import { AnswerDropzone } from "@/components/evaluate/AnswerDropzone";
@@ -17,6 +17,7 @@ import { PhotoStripProvider } from "@/components/evaluate/PhotoStrip";
 import { JudgeReview } from "@/components/evaluate/JudgeReview";
 import { ResearchPanel } from "@/components/evaluate/ResearchPanel";
 import { ReportReadyNotice } from "@/components/evaluate/ReportReadyNotice";
+import { PickedQuestionCard, QuestionOfTheDay, QuestionPicker, type PickedQuestion } from "@/components/evaluate/QuestionPicker";
 import { cn } from "@/lib/utils";
 
 function errorMessage(err: unknown): string {
@@ -37,6 +38,19 @@ function EvaluatePageInner() {
 
     const [files, setFiles] = useState<File[]>([]);
     const [question, setQuestion] = useState("");
+    // Past-year question picked from the bank (cleared if the student edits the text).
+    const [picked, setPicked] = useState<PickedQuestion | null>(null);
+    const [pickerOpen, setPickerOpen] = useState(false);
+    const closePicker = useCallback(() => setPickerOpen(false), []);
+
+    const pickQuestion = (q: PickedQuestion) => {
+        setMode("single");
+        setPicked(q);
+        setQuestion(q.text);
+        setGsPaper(q.paper);
+        setMarks(q.marks);
+        setError(null);
+    };
     const [error, setError] = useState<string | null>(null);
     const [uploading, setUploading] = useState(false);
 
@@ -94,6 +108,7 @@ function EvaluatePageInner() {
             } else {
                 const id = await createEvaluation({
                     question: question.trim() || undefined,
+                    bankQuestionId: picked && question.trim() === picked.text ? picked.id : undefined,
                     gsPaper: gsPaper!,
                     marks: marks!,
                     files: uploaded,
@@ -110,6 +125,7 @@ function EvaluatePageInner() {
     const startNew = () => {
         setFiles([]);
         setQuestion("");
+        setPicked(null);
         setGsPaper(null);
         setMarks(null);
         setError(null);
@@ -156,6 +172,19 @@ function EvaluatePageInner() {
             <div className="space-y-6">
                 {/* Top: upload (hidden while an evaluation is open; "New evaluation" brings it back) */}
                 <section className={cn((uploading || evaluationId || batchId) && "hidden")}>
+                    {picked && mode === "single" ? (
+                        <PickedQuestionCard
+                            q={picked}
+                            onChange={() => setPickerOpen(true)}
+                            onRemove={() => {
+                                setPicked(null);
+                                setQuestion("");
+                            }}
+                        />
+                    ) : (
+                        mode === "single" &&
+                        files.length === 0 && <QuestionOfTheDay onPick={pickQuestion} onBrowse={() => setPickerOpen(true)} />
+                    )}
                     <motion.form
                         onSubmit={handleSubmit}
                         initial={{ opacity: 0, y: 12 }}
@@ -273,15 +302,30 @@ function EvaluatePageInner() {
                         </div>
 
                         <div className={cn(mode === "batch" && "hidden")}>
-                            <label htmlFor="question" className="mb-2 block text-sm font-semibold text-ev-text">
-                                Question <span className="font-normal text-ev-muted">(optional)</span>
-                            </label>
+                            <div className="mb-2 flex items-center justify-between gap-2">
+                                <label htmlFor="question" className="block text-sm font-semibold text-ev-text">
+                                    Question <span className="font-normal text-ev-muted">(optional)</span>
+                                </label>
+                                {!picked && (
+                                    <button
+                                        type="button"
+                                        disabled={running}
+                                        onClick={() => setPickerOpen(true)}
+                                        className="inline-flex items-center gap-1 text-xs font-semibold text-ev-accent hover:underline disabled:opacity-50"
+                                    >
+                                        <BookOpen className="h-3.5 w-3.5" /> Need a question?
+                                    </button>
+                                )}
+                            </div>
                             <textarea
                                 id="question"
-                                rows={3}
+                                rows={picked ? 4 : 3}
                                 value={question}
                                 disabled={running}
-                                onChange={(e) => setQuestion(e.target.value)}
+                                onChange={(e) => {
+                                    setQuestion(e.target.value);
+                                    if (picked && e.target.value.trim() !== picked.text) setPicked(null);
+                                }}
                                 placeholder="Paste the question, or leave blank and we'll read it from your sheet."
                                 className="w-full resize-none rounded-lg border border-ev-border bg-ev-bg px-3 py-2 text-base sm:text-sm text-ev-text placeholder:text-ev-muted/60 transition-shadow focus:border-ev-accent focus:outline-none focus:ring-2 focus:ring-ev-accent/20 disabled:opacity-60"
                             />
@@ -332,6 +376,8 @@ function EvaluatePageInner() {
                         </div>
                         </div>
                     </motion.form>
+
+                    <QuestionPicker open={pickerOpen} onClose={closePicker} onPick={pickQuestion} />
 
                     {/* Your 5 latest answers, under the upload form; the rest live in My answers */}
                     {history && history.length > 0 && <RecentAnswers answers={history} />}

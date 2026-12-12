@@ -8,6 +8,7 @@ import type { Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { isAdmin } from "./admin";
 import { saveAnalysis } from "./analysis";
+import { BANK_BY_ID } from "./questionBank/questions";
 
 const MAX_FILES = 10;
 const MAX_FILE_BYTES = 10 * 1024 * 1024; // 10 MB, same limit the upload box shows
@@ -32,6 +33,8 @@ export const generateUploadUrl = mutation({
 export const create = mutation({
   args: {
     question: v.optional(v.string()),
+    /** Picked from the past-year question bank; the question text must match it. */
+    bankQuestionId: v.optional(v.string()),
     gsPaper: gsPaper,
     marks: marksValue,
     files: v.array(
@@ -75,12 +78,16 @@ export const create = mutation({
     }
 
     const question = args.question?.trim();
+    // Only keep the bank link if the student didn't rewrite the question.
+    const bankQ = args.bankQuestionId ? BANK_BY_ID.get(args.bankQuestionId) : undefined;
+    const bankQuestionId = bankQ && question === bankQ.text ? bankQ.id : undefined;
     const evaluationId = await ctx.db.insert("evaluations", {
       userId,
       mode: "single",
       status: "queued",
       stage: "uploading",
       providedQuestion: question ? question : undefined,
+      bankQuestionId,
       gsPaper: args.gsPaper,
       marks: args.marks,
       files,
