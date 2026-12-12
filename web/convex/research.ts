@@ -222,7 +222,7 @@ Work in this order:
    c. extra: other ideal dimensions, only if the budget allows.
    Every angle names the ideal dimension it serves. Drop any angle that serves the wider topic but no ideal dimension.
 
-7. QUERIES. 2 or 3 per angle, at most ${MAX_QUERIES} in total, spent in job order. Write them in news/search-engine language, not exam language, each aimed at a specific kind of development: a named act or bill, a court ruling, a committee or report, a scheme, a data release or an event. Add year words ("${today.slice(0, 4)}", "${Number(today.slice(0, 4)) - 1}") where it helps recency. Never copy the question text as a query.
+7. QUERIES. 2 or 3 per angle, at most ${MAX_QUERIES} in total, spent in job order. Within each angle, order the queries by relevance and importance, most important first. Write them in news/search-engine language, not exam language, each aimed at a specific kind of development: a named act or bill, a court ruling, a committee or report, a scheme, a data release or an event. Add year words ("${today.slice(0, 4)}", "${Number(today.slice(0, 4)) - 1}") where it helps recency. Never copy the question text as a query.
 
 Angle types: ${ANGLES.map((a) => `${a} (${ANGLE_LABELS[a]})`).join("; ")}.
 
