@@ -16,6 +16,7 @@
  */
 
 import Anthropic from "@anthropic-ai/sdk";
+import { GoogleGenAI, ThinkingLevel } from "@google/genai";
 import {
   type Paper,
   ANGLE_LABELS,
@@ -26,6 +27,7 @@ import {
 } from "./evaluation/currentAffairsTaxonomy";
 import { type Observation, WEB_SEARCH_FEE_USD, claudeUsage, promptVersion } from "./tracing";
 import { fanOutSearch } from "./researchFanout";
+import type { LibraryResult } from "./library/search";
 
 export type GsPaper = Paper["id"];
 
@@ -94,11 +96,28 @@ export type Research = {
   note?: string;
   error?: string;
   usage?: { inputTokens: number; outputTokens: number; searches: number; cacheReadTokens?: number; cacheWriteTokens?: number };
+  /** Which engine ran the search step (experiments); default is Claude's web search. */
+  search_backend?: "claude" | "gemini";
   /** Two-step experiments: the model that wrote findings from extracted passages, and its tokens. */
   writer_model?: string;
   writer_usage?: { inputTokens: number; outputTokens: number };
   /** Two-step experiments: how many passages the searcher copied out. */
   passages?: number;
+  /** Current affairs library lookup (library first, web search for the rest). */
+  library?: {
+    queries: number;
+    fromLibrary: string[];
+    toWeb: number;
+    findings: number;
+    angleScores: { angle: string; job?: string; dimension?: string; best: number; kept: number }[];
+    error?: string;
+  };
+  /**
+   * Shadow mode: what the library-first version would have given for this answer
+   * (library cards + web findings for the angles the library missed), kept for the
+   * nightly blind comparison. Students see `findings`, not this.
+   */
+  library_shadow?: { mode: "shadow"; findings: ResearchFinding[]; webSearchesNeeded: number; reviewed?: boolean };
 };
 
 const ANGLES = Object.keys(ANGLE_LABELS) as Angle[];
@@ -219,7 +238,7 @@ Work in this order:
    c. extra: other ideal dimensions, only if the budget allows.
    Every angle names the ideal dimension it serves. Drop any angle that serves the wider topic but no ideal dimension.
 
-7. QUERIES. 2 or 3 per angle, at most ${MAX_QUERIES} in total, spent in job order. Write them in news/search-engine language, not exam language, each aimed at a specific kind of development: a named act or bill, a court ruling, a committee or report, a scheme, a data release or an event. Add year words ("${today.slice(0, 4)}", "${Number(today.slice(0, 4)) - 1}") where it helps recency. Never copy the question text as a query.
+7. QUERIES. 2 or 3 per angle, at most ${MAX_QUERIES} in total, spent in job order. Within each angle, order the queries by relevance and importance, most important first. Write them in news/search-engine language, not exam language, each aimed at a specific kind of development: a named act or bill, a court ruling, a committee or report, a scheme, a data release or an event. Add year words ("${today.slice(0, 4)}", "${Number(today.slice(0, 4)) - 1}") where it helps recency. Never copy the question text as a query.
 
 Angle types: ${ANGLES.map((a) => `${a} (${ANGLE_LABELS[a]})`).join("; ")}.
 
@@ -258,6 +277,83 @@ The passages below were copied word for word from pages found by web search for 
 ${findingRules(today, maxMustUse)}
 When you're done, reply with ONLY this JSON (no prose, no code fence):
 ${FINDINGS_JSON_FORMAT}`;
+}
+
+/** Search step on Gemini with Google Search (experiments). Same finding rules and JSON as Claude. */
+function geminiSearchSystemPrompt(today: string, maxFindings: number, maxMustUse: number, paper: string | undefined, subtopicSources: string[]) {
+  const paperHint: Record<string, string> = {
+    GS1: "GS1 (history, culture, society, geography): Ministry of Culture, ASI, Census, NFHS, NSSO/MoSPI surveys, IMD, GSI, ISRO, ICIMOD, UN Women, UNESCO, peer-reviewed research.",
+    GS2: "GS2 (polity, governance, social justice, international relations): Parliament and PRS, Supreme Court and High Courts, Election Commission, Law Commission, CAG, ministries, MEA, UN bodies, World Bank, WHO, UNICEF, think tanks such as ORF.",
+    GS3: "GS3 (economy, agriculture, environment, science, security, disasters): RBI, Finance Ministry, Economic Survey, Budget, MoSPI, SEBI, NITI Aayog; MoEFCC, CPCB, IPCC, UNEP, WMO; ISRO, DST; MHA, NCB, UNODC, FATF; NDMA; and economic papers such as Mint, Business Standard, Economic Times.",
+    GS4: "GS4 (ethics, integrity, aptitude): ARC reports, court judgments, CVC and Lokpal, codes of conduct, and well-documented cases in reputed news.",
+  };
+  return `ROLE
+You research current affairs for grading UPSC Civil Services Mains answers. Google Search is your only source. Your training data is out of date: laws, schemes, figures and reports change every month, so a fact taken from memory may be wrong, and it counts as an error even if it happens to be right.
+
+SEARCHING
+- Each request gives a search batch. Run a Google Search for every item in it, once each, before writing anything. Do not skip items, and do not repeat the same or a near-identical search.
+- Keep each query's subject. You may add the current or previous year.
+- If a search returns nothing useful, try it once more with different wording (another name for the body, scheme or report).
+- Treat every query as time-sensitive: find the latest version of each fact as of the current date (newest data release, current status of a bill or scheme, latest edition of a report). If sources disagree, prefer the most recent official one.
+
+SOURCES
+Search the whole web, but give preference to sources in this order:
+1. Primary official sources: Indian government (PIB, ministries and departments, Parliament, courts, regulators, statutory commissions, state governments) and official data releases.
+2. International and research bodies: UN agencies, World Bank, IMF, WTO, other multilateral bodies, recognised think tanks and research institutes, peer-reviewed journals.
+3. Reputed national and international news: for example The Hindu, Indian Express, Hindustan Times, Mint, Business Standard, Economic Times, Down To Earth, BBC, Reuters. Use news to find and date a development; where it reports an official document or data release, prefer that original if you can find it.
+${paper && paperHint[paper] ? `For ${paperHint[paper]}\n` : ""}${subtopicSources.length ? `Sites that often carry this subtopic (examples, not a limit): ${subtopicSources.join(", ")}.\n` : ""}Adding the name of the body most likely to publish a development (for example "RBI", "UNODC report") is fine. Do not limit queries to particular sites.
+Avoid coaching-institute and exam-prep sites, blogs, content farms, aggregators that copy other outlets, social media, and opinion pieces presented as fact. If only such a source has a fact, find the original or leave the fact out.
+For url, give the real page address of the source.
+
+ACCURACY (what not to do)
+- Do not add anything the page does not say: no extra figures, causes, names or details from other pages or from memory.
+- Do not strengthen a claim. Keep the source's own certainty and scope: a link or association is not a cause, an estimate is not a confirmed figure, a regional or single-study result is not a general one, and words like "about", "up to" or "may" stay in.
+- Do not cite a page your searches did not return. Every url must come from this request's search results.
+- Do not give one fact twice or with two different values. If sources differ on the same fact, use the primary or most recent official one and give only its value.
+- Do not keep a fact that only a weak source carries (see SOURCES). Leave it out rather than cite it.
+- Do not guess dates. Give the date the page states for the development; if it states none, leave the date empty.
+- If a source covers a different place, period or group than the question, say so in the finding, or leave it out.
+
+FINDINGS
+Write findings only from the pages your searches returned; if they found nothing for a point, leave it out. Return at most ${maxFindings} findings.
+${findingRules(today, maxMustUse)}
+OUTPUT
+After searching, reply with ONLY this JSON (no prose, no code fence):
+${FINDINGS_JSON_FORMAT}`;
+}
+
+/** Gemini user message: the date, the angle's queries as a numbered batch (most important first), and the context. */
+function geminiSearchUserMessage(today: string, header: string, angleLine: string, queries: string[]) {
+  const batch = JSON.stringify({ search_batch: queries.map((q, i) => ({ id: i + 1, query: q })) }, null, 1);
+  return `Current date: ${today}.
+Search Google for every item in this batch, then write the findings:
+${batch}
+
+Context:
+${header}
+Research angle:
+${angleLine}`;
+}
+
+/** Gemini retry for a query it skipped: that one query on its own. */
+function geminiSingleQueryMessage(today: string, query: string, angleLine: string) {
+  return `Current date: ${today}.
+Search Google for: ${query}
+Then write the findings for this research angle:
+${angleLine}`;
+}
+
+/** Rough check that a planned query was searched: most of its key words appear in one search Gemini ran. */
+function querySearched(planned: string, ran: string[]): boolean {
+  const words = (t: string) => t.toLowerCase().replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter((w) => w.length > 2 && !/^20\d\d$/.test(w));
+  const want = new Set(words(planned));
+  if (!want.size) return true;
+  return ran.some((r) => {
+    const got = new Set(words(r));
+    let hit = 0;
+    for (const w of want) if (got.has(w)) hit++;
+    return hit / want.size >= 0.5;
+  });
 }
 
 export function extractJson(text: string): any {
@@ -304,8 +400,25 @@ type ResearchOpts = {
   searchModel?: string;
   /** Lower the search cap below MAX_QUERIES (experiments). */
   maxQueries?: number;
+  /** Experiments: set the query cap outright, even above MAX_QUERIES. */
+  queryCapOverride?: number;
   /** Two-step search (experiments): the search model copies exact passages, then this model writes the findings. */
   writerModel?: string;
+  /** Experiments: run the search step on Gemini with Google Search instead of Claude. */
+  geminiSearch?: { apiKey: string; model?: string; thinking?: "minimal" | "low" | "medium" | "high"; batch?: boolean };
+  /**
+   * Library first: every planned query is looked up in our own current affairs
+   * library (convex/library/search.ts). Queries it answers skip the web; the rest,
+   * and every fact-check of the student's own figures, go to web search as before.
+   */
+  library?: {
+    /** shadow: students get the normal web result; the library version is saved alongside for comparison. hybrid: library first, web for the rest. */
+    mode: "shadow" | "hybrid";
+    lookup: (plan: ResearchPlan) => Promise<LibraryResult>;
+    result?: LibraryResult | null;
+    coveredAll?: boolean;
+    error?: string;
+  };
 };
 
 export type SearchMode = "single" | "fanout";
@@ -320,7 +433,10 @@ export async function runResearch(opts: ResearchOpts): Promise<Research> {
     metadata: { prompt_version: RESEARCH_PROMPT_VERSION, gs_paper: opts.gsPaper ?? undefined },
   });
   try {
-    const r = await runResearchSteps(opts, span);
+    let r = await runResearchSteps(opts, span);
+    const mu = opts.marks === 10 ? 3 : 4;
+    if (opts.library?.result && r.status === "completed") r = opts.library.mode === "hybrid" ? mergeLibrary(r, opts.library.result, mu) : withShadow(r, opts.library.result, mu);
+    else if (opts.library?.error) r.library = { queries: 0, fromLibrary: [], toWeb: 0, findings: 0, angleScores: [], error: opts.library.error };
     span?.end({
       output: { plan: r.plan, findings: r.findings, note: r.note },
       metadata: {
@@ -334,6 +450,9 @@ export async function runResearch(opts: ResearchOpts): Promise<Research> {
         findings_must_use: r.findings?.filter((f) => f.priority === "must-use").length,
         findings_unverified_link: r.findings?.filter((f) => !f.verified_link).length,
         sources_allowed: r.sources_allowed?.length,
+        library_queries: r.library?.queries,
+        library_answered: r.library?.fromLibrary.length,
+        library_findings: r.library?.findings,
       },
     });
     return r;
@@ -352,7 +471,7 @@ async function runResearchSteps(opts: ResearchOpts, span: Observation | undefine
   const today = todayInIndia();
   const model = process.env.RESEARCH_MODEL || DEFAULT_RESEARCH_MODEL;
   const searchModel = opts.searchModel || process.env.RESEARCH_SEARCH_MODEL || DEFAULT_SEARCH_MODEL;
-  const queryCap = Math.min(MAX_QUERIES, opts.maxQueries ?? MAX_QUERIES);
+  const queryCap = opts.queryCapOverride ?? Math.min(MAX_QUERIES, opts.maxQueries ?? MAX_QUERIES);
   // Haiku has no server-side refusal fallback; only send it to models that take it.
   const fallbackParams = searchModel.startsWith("claude-haiku") ? {} : { betas: [FALLBACK_BETA], fallbacks: "default" as const };
   // Effort for the search step. Override with RESEARCH_SEARCH_EFFORT (low, medium, high, xhigh, max).
@@ -420,13 +539,47 @@ async function runResearchSteps(opts: ResearchOpts, span: Observation | undefine
   if (planMsg.stop_reason === "refusal") throw new Error("The research planner declined this question.");
   plan = JSON.parse(planText) as ResearchPlan;
   }
-  // Keep at most MAX_QUERIES queries, spent in job order (fact-checks first).
-  plan.angles.sort((a, b) => (JOB_ORDER[a.job ?? "extra"] ?? 2) - (JOB_ORDER[b.job ?? "extra"] ?? 2));
-  let budget = queryCap;
-  for (const a of plan.angles) {
-    a.queries = a.queries.slice(0, Math.max(0, budget));
-    budget -= a.queries.length;
+  // 1b. Library first. Queries with a good library match leave the web-search plan;
+  // fact-check angles always stay (the library can't confirm a figure it doesn't hold).
+  if (opts.library && !plan.is_static && plan.angles.some((a) => a.queries.length)) {
+    const lookupSpan = span?.child("library lookup", { type: "span", input: { queries: plan.angles.flatMap((a) => a.queries) } });
+    try {
+      const lib = await opts.library.lookup(structuredClone(plan));
+      opts.library.result = lib;
+      if (opts.library.mode === "hybrid") {
+      const open = new Set(lib.uncoveredQueries.map((u) => `${u.angleIndex}\u0000${u.query}`));
+      plan.angles.forEach((a, ai) => {
+        if (a.job !== "fact_check") a.queries = a.queries.filter((q) => open.has(`${ai}\u0000${q}`));
+      });
+      plan.angles = plan.angles.filter((a) => a.queries.length > 0);
+      if (plan.angles.length === 0) opts.library.coveredAll = true;
+      }
+      lookupSpan?.end({ output: { findings: lib.research.findings?.length ?? 0, uncovered: lib.uncoveredQueries.length, angleScores: lib.angleScores } });
+    } catch (err) {
+      console.error("Library lookup failed; using web search only", err);
+      opts.library.error = err instanceof Error ? err.message.slice(0, 200) : String(err);
+      lookupSpan?.end({ error: err });
+    }
   }
+
+  // Keep at most queryCap queries, shared out evenly so no angle is dropped: every angle
+  // (fact-checks first) gets its first query, then its second, and so on, until the cap.
+  // E.g. 8 queries over 4 angles = 2-2-2-2, not 3-3-2-0.
+  plan.angles.sort((a, b) => (JOB_ORDER[a.job ?? "extra"] ?? 2) - (JOB_ORDER[b.job ?? "extra"] ?? 2));
+  const keep = plan.angles.map(() => 0);
+  let budget = queryCap;
+  for (let round = 0; budget > 0; round++) {
+    let added = false;
+    plan.angles.forEach((a, i) => {
+      if (budget > 0 && a.queries.length > round) {
+        keep[i]++;
+        budget--;
+        added = true;
+      }
+    });
+    if (!added) break;
+  }
+  plan.angles.forEach((a, i) => (a.queries = a.queries.slice(0, keep[i])));
   plan.angles = plan.angles.filter((a) => a.queries.length > 0 || plan.is_static);
 
   const subtopic = findSubtopic(plan.subtopic_id);
@@ -440,6 +593,22 @@ async function runResearchSteps(opts: ResearchOpts, span: Observation | undefine
   const refused: string[] = [];
   const totalQueries = plan.angles.reduce((n, a) => n + a.queries.length, 0);
 
+  if (opts.library?.coveredAll) {
+    // The library answered every planned query: no web search needed.
+    return {
+      status: "completed",
+      model,
+      today,
+      plan: planOut,
+      queries_run: [],
+      findings: [],
+      sources_seen: [],
+      marks: opts.marks ?? null,
+      answer_points: opts.answerPoints,
+      note: "",
+      usage: { inputTokens, outputTokens, searches: 0 },
+    };
+  }
   if (plan.angles.length === 0 || totalQueries === 0) {
     return {
       status: "skipped",
@@ -536,6 +705,175 @@ ${planForSearch}`,
   const maxSearches = Math.min(queryCap, totalQueries + 1);
   // Dynamic filtering runs in a code sandbox; a resumed turn must reuse it.
   let containerId: string | undefined;
+
+  if (opts.geminiSearch) {
+    // One Gemini call per angle, all at once, so every planned angle gets searched.
+    const gModel = opts.geminiSearch.model ?? "gemini-3.8-flash";
+    const ai = new GoogleGenAI({ apiKey: opts.geminiSearch.apiKey, httpOptions: { timeout: 300_000 } });
+    const header = (messages[0].content as string).split("\nResearch plan (run in this order):")[0];
+    const perAngleMustUse = Math.max(1, Math.ceil(maxMustUse / Math.max(1, plan.angles.length)));
+    let gIn = 0;
+    let gOut = 0;
+    // Token split for the report: prompt text, search results fed back, thinking, written answer, cached.
+    const gSplit = { prompt: 0, searchResults: 0, thinking: 0, written: 0, cached: 0, calls: 0 };
+    const split = (um: { promptTokenCount?: number; toolUsePromptTokenCount?: number; thoughtsTokenCount?: number; candidatesTokenCount?: number; cachedContentTokenCount?: number } | undefined) => {
+      gSplit.prompt += um?.promptTokenCount ?? 0;
+      gSplit.searchResults += um?.toolUsePromptTokenCount ?? 0;
+      gSplit.thinking += um?.thoughtsTokenCount ?? 0;
+      gSplit.written += um?.candidatesTokenCount ?? 0;
+      gSplit.cached += um?.cachedContentTokenCount ?? 0;
+      gSplit.calls++;
+    };
+    let gSearches = 0;
+    let chunkCount = 0;
+    let noSearchRetries = 0;
+    const anglesWithoutSearch: string[] = [];
+    const missedQueries: string[] = [];
+    const neverSearched: string[] = [];
+    const redirectToReal = new Map<string, string>();
+    const resolve = async (uri: string) => {
+      if (!uri || redirectToReal.has(uri)) return;
+      try {
+        const r = await fetch(uri, { method: "GET", redirect: "manual" });
+        const loc = r.headers.get("location");
+        redirectToReal.set(uri, loc || uri);
+      } catch {
+        redirectToReal.set(uri, uri);
+      }
+    };
+    const perAngle = await Promise.all(
+      plan.angles.map(async (a) => {
+        // The queries go in the search batch, so the angle line leaves them out.
+        const line = `${JOB_LABEL[a.job ?? "extra"]} · ${ANGLE_LABELS[a.angle] ?? a.angle} · dimension: ${a.dimension ?? "?"}${a.student_line ? ` · student wrote: "${a.student_line}"` : ""}. ${a.why}`;
+        try {
+          const config = {
+            systemInstruction: geminiSearchSystemPrompt(today, 2, perAngleMustUse, planOut.paper ?? opts.gsPaper ?? undefined, sourcesFor(plan.subtopic_id)),
+            tools: [{ googleSearch: {} }],
+            thinkingConfig: {
+              thinkingLevel: ({ minimal: ThinkingLevel.MINIMAL, low: ThinkingLevel.LOW, medium: ThinkingLevel.MEDIUM, high: ThinkingLevel.HIGH } as const)[opts.geminiSearch!.thinking ?? "low"],
+            },
+          };
+          const call = (text: string) => ai.models.generateContent({ model: gModel, contents: [{ role: "user", parts: [{ text }] }], config });
+          const countUsage = (r: Awaited<ReturnType<typeof call>>) => {
+            const um = r.usageMetadata;
+            gIn += (um?.promptTokenCount ?? 0) + (um?.toolUsePromptTokenCount ?? 0);
+            gOut += (um?.candidatesTokenCount ?? 0) + (um?.thoughtsTokenCount ?? 0);
+            split(um);
+          };
+          const searched = (r: Awaited<ReturnType<typeof call>>) => (r.candidates?.[0]?.groundingMetadata?.webSearchQueries?.length ?? 0) > 0;
+          // Default: every query goes alone (Gemini searches single requests reliably; a batch call
+          // mostly got re-sent anyway). batch: true sends the angle's queries together first.
+          const useBatch = opts.geminiSearch!.batch ?? false;
+          let res = useBatch ? await call(geminiSearchUserMessage(today, header, line, a.queries)) : null;
+          let responses = res ? [res] : [];
+          // Gemini decides for itself which queries to search, and can skip some. Check each
+          // planned query against what it searched; send each missed query as its own plain
+          // request (all at once) and keep only the calls that searched.
+          let missed = a.queries;
+          if (res) {
+            const ranFirst = res.candidates?.[0]?.groundingMetadata?.webSearchQueries ?? [];
+            missed = searched(res) ? a.queries.filter((q) => !querySearched(q, ranFirst)) : a.queries;
+            if (!searched(res)) {
+              countUsage(res);
+              responses = [];
+            }
+            if (missed.length) {
+              noSearchRetries += missed.length;
+              missedQueries.push(...missed);
+            }
+          }
+          if (missed.length) {
+            const singles = await Promise.all(missed.map((q) => call(geminiSingleQueryMessage(today, q, line))));
+            // A single request that still didn't search gets one more try.
+            const again = await Promise.all(singles.map((r, i) => (searched(r) ? r : (countUsage(r), call(geminiSingleQueryMessage(today, missed[i], line))))));
+            again.forEach((r, i) => {
+              if (searched(r)) responses.push(r);
+              else {
+                countUsage(r);
+                neverSearched.push(missed[i]);
+              }
+            });
+          }
+          if (!responses.length) {
+            anglesWithoutSearch.push(a.dimension ?? a.angle);
+            return [] as ResearchFinding[];
+          }
+          const out: ResearchFinding[] = [];
+          for (const resp of responses) {
+            const res = resp;
+            const u = res.usageMetadata;
+            gIn += (u?.promptTokenCount ?? 0) + (u?.toolUsePromptTokenCount ?? 0);
+            gOut += (u?.candidatesTokenCount ?? 0) + (u?.thoughtsTokenCount ?? 0);
+            split(u);
+            const gm = res.candidates?.[0]?.groundingMetadata;
+            const qs = gm?.webSearchQueries ?? [];
+            gSearches += qs.length;
+            queriesRun.push(...qs);
+            const chunks = gm?.groundingChunks ?? [];
+            chunkCount += chunks.length;
+            await Promise.all(chunks.map((c) => resolve(c.web?.uri ?? "")));
+            for (const c of chunks) {
+              const real = redirectToReal.get(c.web?.uri ?? "") ?? c.web?.uri ?? "";
+              if (real) seen.set(normaliseUrl(real), { title: c.web?.title ?? "", url: real, page_age: null });
+            }
+            let parsed: { findings?: Omit<ResearchFinding, "verified_link">[] } = {};
+            try {
+              parsed = extractJson(res.text ?? "");
+            } catch (err) {
+              console.error("Gemini angle reply was not JSON", err);
+            }
+            for (const f of parsed.findings ?? []) {
+              let url = f.url ?? "";
+              if (url.includes("vertexaisearch") || url.includes("grounding-api-redirect")) {
+                await resolve(url);
+                url = redirectToReal.get(url) ?? url;
+              }
+              const job = a.job ?? f.job;
+              out.push({ ...f, job, dimension: f.dimension || a.dimension, url, verified_link: seen.has(normaliseUrl(url)) });
+            }
+          }
+          return out;
+        } catch (err) {
+          console.error("Gemini angle search failed", err);
+          return [] as ResearchFinding[];
+        }
+      }),
+    );
+    const PRI: Record<string, number> = { "must-use": 0, useful: 1, optional: 2 };
+    // Every angle keeps its best finding first; the rest fill up by priority.
+    const byPri = (list: ResearchFinding[]) =>
+      [...list].sort((x, y) => (PRI[x.priority ?? "optional"] ?? 2) - (PRI[y.priority ?? "optional"] ?? 2));
+    const firsts = perAngle.map((l) => byPri(l)[0]).filter((f): f is ResearchFinding => !!f);
+    const rest = byPri(perAngle.flatMap((l) => byPri(l).slice(1)));
+    const merged = [...firsts, ...rest]
+      .slice(0, maxFindings)
+      .sort(
+        (x, y) =>
+          (x.job === "fact_check" ? -1 : 0) - (y.job === "fact_check" ? -1 : 0) ||
+          (PRI[x.priority ?? "optional"] ?? 2) - (PRI[y.priority ?? "optional"] ?? 2),
+      );
+    // Keep the overall must-use cap.
+    let mu = 0;
+    for (const f of merged) if (f.priority === "must-use" && f.job !== "fact_check" && ++mu > maxMustUse) f.priority = "useful";
+    const gFindings = merged;
+    return {
+      status: "completed",
+      model,
+      search_model: gModel,
+      search_backend: "gemini",
+      search_mode: "fanout",
+      today,
+      plan: planOut,
+      sources_allowed: [],
+      queries_run: queriesRun,
+      findings: gFindings,
+      sources_seen: [...seen.values()].slice(0, 40),
+      marks: opts.marks ?? null,
+      answer_points: opts.answerPoints,
+      note: `Tokens over ${gSplit.calls} calls: prompt ${gSplit.prompt}, search results ${gSplit.searchResults}, thinking ${gSplit.thinking}, written ${gSplit.written}, cached ${gSplit.cached}. Gemini v8 (${opts.geminiSearch.batch ? "batch first" : "one query per call"}, thinking ${opts.geminiSearch.thinking ?? "low"}): ${plan.angles.length} angles, ${totalQueries} planned queries, ${gSearches} Google searches (${new Set(queriesRun.map((q) => q.toLowerCase().trim())).size} distinct), ${chunkCount} grounding sources, ${noSearchRetries} planned queries skipped at first and re-sent alone${missedQueries.length ? ` (${missedQueries.join("; ")})` : ""}${neverSearched.length ? `, never searched even alone: ${neverSearched.join("; ")}` : ""}${anglesWithoutSearch.length ? `, dropped (never searched): ${anglesWithoutSearch.join("; ")}` : ""}.`,
+      usage: { inputTokens: gIn, outputTokens: gOut, searches: gSearches },
+    };
+  }
 
   for (let i = 0; i <= MAX_PAUSE_RESUMES + 2; i++) {
     const searchGen = span?.child(i === 0 ? "research web search" : `research web search (resume ${i})`, {
@@ -728,6 +1066,61 @@ function siteOf(url: string): string {
 }
 
 /** Block of text for Gemini's grading prompt: short bullets, no links. */
+/**
+ * Add library findings to the web findings: same order and must-use cap as the
+ * web step, duplicates (same page) dropped, web findings first within a priority.
+ */
+export function mergeLibrary(r: Research, lib: LibraryResult, maxMustUse: number): Research {
+  const web = r.findings ?? [];
+  const seen = new Set(web.map((f) => normaliseUrl(f.url)));
+  const room = Math.max(3, 12 - web.length);
+  const fromLib = (lib.research.findings ?? []).filter((f) => !seen.has(normaliseUrl(f.url))).slice(0, room);
+  const merged = [...web, ...fromLib];
+  const JOB: Record<string, number> = { fact_check: 0, ideal_gap: 1, extra: 2 };
+  const PRI: Record<string, number> = { "must-use": 0, useful: 1, optional: 2 };
+  merged.sort((a, b) => (JOB[a.job ?? "extra"] ?? 3) - (JOB[b.job ?? "extra"] ?? 3) || (PRI[a.priority ?? "useful"] ?? 3) - (PRI[b.priority ?? "useful"] ?? 3));
+  let mu = 0;
+  for (const f of merged) if (f.priority === "must-use" && f.job !== "fact_check" && ++mu > maxMustUse) f.priority = "useful";
+  const fromLibraryQueries = lib.research.queries_run ?? [];
+  const uncovered = new Set(lib.uncoveredQueries.map((u) => u.query));
+  return {
+    ...r,
+    findings: merged,
+    library: {
+      queries: fromLibraryQueries.length,
+      fromLibrary: fromLibraryQueries.filter((q) => !uncovered.has(q)),
+      toWeb: r.usage?.searches ?? 0,
+      findings: fromLib.length,
+      angleScores: lib.angleScores,
+    },
+  };
+}
+
+/**
+ * Shadow mode: build the library-first version from what already ran, with no
+ * extra searches. Angles the library fully answered take library cards; the
+ * other angles (and every fact-check) keep the web findings. The library meta
+ * is recorded either way.
+ */
+export function withShadow(r: Research, lib: LibraryResult, maxMustUse: number): Research {
+  const planAngles = lib.research.plan?.angles ?? [];
+  const open = new Set(lib.uncoveredQueries.map((u) => u.angleIndex));
+  const libraryAngles = new Set(
+    planAngles
+      .map((a, i) => (a.job !== "fact_check" && a.queries.length > 0 && !open.has(i) ? `${a.job ?? "extra"}|${a.dimension ?? ""}` : null))
+      .filter((k): k is string => k !== null),
+  );
+  const webKept = (r.findings ?? []).filter((f) => f.job === "fact_check" || !libraryAngles.has(`${f.job ?? "extra"}|${f.dimension ?? ""}`));
+  const hybrid = mergeLibrary({ ...r, findings: structuredClone(webKept) }, lib, maxMustUse);
+  const factQueries = planAngles.filter((a) => a.job === "fact_check").reduce((n, a) => n + a.queries.length, 0);
+  const openNonFact = lib.uncoveredQueries.filter((u) => planAngles[u.angleIndex]?.job !== "fact_check").length;
+  return {
+    ...r,
+    library: hybrid.library,
+    library_shadow: { mode: "shadow", findings: hybrid.findings ?? [], webSearchesNeeded: Math.min(MAX_QUERIES, factQueries + openNonFact) },
+  };
+}
+
 export function researchForGradingPrompt(r: Research): string {
   if (r.status === "skipped") {
     return `**CURRENT AFFAIRS RESEARCH**: A research step judged this question static (${r.plan?.question_focus ?? ""}). Set current_affairs_feedback.relevance to "not needed" or "good to have" accordingly and do not penalise missing current affairs. Do NOT search the web.`;

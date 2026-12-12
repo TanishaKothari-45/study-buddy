@@ -14,6 +14,13 @@ import { EVALUATION_RESPONSE_SCHEMA, checkEvaluation } from "./evaluation/output
 import { type Research, addMissedFindings, researchForGradingPrompt, runResearch, todayInIndia } from "./research";
 import { type FactCorrection, factCheckFeedback } from "./factCheck";
 import { evaluationTraceSeed, geminiUsage, promptVersion, startTracer } from "./tracing";
+import { libraryResearch } from "./library/search";
+
+function libraryOption<T>(make: (mode: "shadow" | "hybrid") => T): T | undefined {
+  const mode = (process.env.LIBRARY_MODE ?? "shadow").trim().toLowerCase();
+  if (mode === "off") return undefined;
+  return make(mode === "hybrid" ? "hybrid" : "shadow");
+}
 
 // gemini-2.5-pro is closed to new API users; Google recommends gemini-3.8-flash.
 // Override with GEMINI_MODEL_PRO on the Convex deployment.
@@ -204,7 +211,21 @@ export const run = internalAction({
               readQuestion = question;
               readAnswerPoints = answerPoints;
               research = question
-                ? await runResearch({ question, marks, answerPoints, gsPaper: evaluation.gsPaper, apiKey: anthropicKey, trace: root })
+                ? await runResearch({
+                    question,
+                    marks,
+                    answerPoints,
+                    gsPaper: evaluation.gsPaper,
+                    apiKey: anthropicKey,
+                    trace: root,
+                    // Current affairs library. LIBRARY_MODE: shadow (default: students get the
+                    // normal web result, the library version is saved for the nightly comparison),
+                    // hybrid (library first, web search only for what it misses), off.
+                    library: libraryOption((mode) => ({
+                      mode,
+                      lookup: (plan) => libraryResearch(ctx, { plan, today: todayInIndia(), gsPaper: evaluation.gsPaper, geminiKey: apiKey }),
+                    })),
+                  })
                 : { status: "skipped", today: todayInIndia(), note: "Couldn't read the question from the page, so Gemini searched Google itself." };
             } catch (err) {
               console.error(`Research for ${evaluationId} failed`, err);
