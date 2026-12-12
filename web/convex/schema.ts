@@ -94,6 +94,17 @@ export default defineSchema({
     .index("by_user", ["userId", "createdAt"])
     .index("by_status", ["status"]),
 
+  /**
+   * Question bank only: current-affairs research planned from the question alone,
+   * shared by every student who picks that question (convex/bankResearch.ts).
+   * Made on the first pick, refreshed after BANK_RESEARCH_TTL_DAYS.
+   */
+  bankResearch: defineTable({
+    questionId: v.string(),
+    research: v.any(),
+    promptVersion: v.string(),
+    createdAt: v.number(),
+  }).index("by_question", ["questionId", "createdAt"]),
   evaluations: defineTable({
     userId: v.id("users"),
     mode: v.literal("single"),

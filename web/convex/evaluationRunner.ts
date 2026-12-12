@@ -16,6 +16,8 @@ import { type FactCorrection, factCheckFeedback } from "./factCheck";
 import { evaluationTraceSeed, geminiUsage, promptVersion, startTracer } from "./tracing";
 import { libraryResearch } from "./library/search";
 import { tierOfHost } from "./library/sources";
+import { runBankResearch } from "./bankResearch";
+import { BANK_BY_ID } from "./questionBank/questions";
 
 function libraryOption<T>(make: (mode: "shadow" | "hybrid") => T): T | undefined {
   const mode = (process.env.LIBRARY_MODE ?? "shadow").trim().toLowerCase();
@@ -211,7 +213,20 @@ export const run = internalAction({
               const answerPoints = Array.isArray(read.answer_points) ? read.answer_points.slice(0, 15) : [];
               readQuestion = question;
               readAnswerPoints = answerPoints;
-              research = question
+              // Question bank only: shared question research + this student's fact-check
+              // (convex/bankResearch.ts). Typed questions skip this and run as before.
+              const bankQ = evaluation.bankQuestionId ? BANK_BY_ID.get(evaluation.bankQuestionId) : undefined;
+              let bankResearch: Research | undefined;
+              if (bankQ && question === bankQ.text) {
+                try {
+                  bankResearch = await runBankResearch(ctx, { question: bankQ, answerPoints, apiKey: anthropicKey, trace: root });
+                } catch (err) {
+                  console.error(`Bank research for ${evaluationId} failed; using normal research`, err);
+                }
+              }
+              research = bankResearch
+                ? bankResearch
+                : question
                 ? await runResearch({
                     question,
                     marks,
