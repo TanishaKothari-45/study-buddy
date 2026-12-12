@@ -2,6 +2,7 @@
 
 import { Suspense } from "react";
 import Link from "next/link";
+import { EmptyStackArt } from "@/components/art/Illustrations";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { MotionConfig, motion } from "framer-motion";
 import { usePaginatedQuery } from "convex/react";
@@ -59,7 +60,7 @@ function AnswersInner() {
                             aria-selected={active}
                             onClick={() => setPaper(p)}
                             className={cn(
-                                "shrink-0 rounded-full border px-4 py-1.5 text-sm font-medium transition-colors",
+                                "ev-chip shrink-0 rounded-full border px-4 py-1.5 text-sm font-medium",
                                 active
                                     ? "border-ev-accent bg-ev-accent text-white"
                                     : "border-ev-border bg-ev-surface text-ev-text hover:border-ev-accent/50",
@@ -78,7 +79,8 @@ function AnswersInner() {
                     ))}
                 </div>
             ) : results.length === 0 ? (
-                <div className="rounded-2xl border border-dashed border-ev-border bg-ev-surface px-6 py-12 text-center">
+                <div className="group rounded-2xl border border-dashed border-ev-border bg-ev-surface px-6 py-10 text-center">
+                    <EmptyStackArt className="mx-auto mb-3 h-24 w-36" />
                     <p className="text-base font-medium text-ev-text">
                         {paper ? `No ${paper} answers yet.` : "No answers yet."}
                     </p>
