@@ -34,7 +34,7 @@ import {
   type SearchMode,
 } from "./research";
 
-const INR_PER_USD = 88;
+export const INR_PER_USD = 88;
 /** USD per million tokens (input, output incl. thinking), list prices Dec 2026. */
 const PRICES: Record<string, { input: number; output: number }> = {
   "claude-opus-5-5": { input: 4, output: 20 },
@@ -62,7 +62,7 @@ type PlanRun = {
   seconds: number;
 };
 
-const cleanKey = (k: string | undefined) => (k ?? "").trim().replace(/^["']|["']$/g, "");
+export const cleanKey = (k: string | undefined) => (k ?? "").trim().replace(/^["']|["']$/g, "");
 
 function inr(model: string, input: number, output: number): number {
   const p = PRICES[model];
@@ -344,7 +344,7 @@ function searchPrice(model: string | undefined) {
   return SEARCH_PRICES[key];
 }
 
-function searchInr(r: Research | null): number {
+export function searchInr(r: Research | null): number {
   if (!r?.usage) return 0;
   const p = searchPrice(r.search_model);
   const u = r.usage;
@@ -414,7 +414,7 @@ const SEARCH_COMPARE_SCHEMA = {
   additionalProperties: false,
 } as const;
 
-function findingsBlock(r: Research | null): string {
+export function findingsBlock(r: Research | null): string {
   if (!r) return "(failed)";
   const lines = (r.findings ?? []).map(
     (f, i) =>
@@ -859,9 +859,30 @@ function MULTI_COMPARE_SCHEMA_SETS() {
   return SEARCH_COMPARE_SCHEMA.properties.sets;
 }
 
-async function blindPair(apiKey: string, context: string, a: Research | null, b: Research | null) {
+const BLIND_PAIR_SYSTEM =
+  "You review two sets of current-affairs findings gathered for grading a UPSC Mains answer. Both came from the same research plan (shown). Judge each set against the plan, the question and the student's points: did it answer the fact-checks, fill the ideal-answer gaps, state facts exactly with dates and good sources (official and reputed sources over coaching or exam-prep sites), and stay useful for grading? Be strict and concrete. Use your own knowledge to flag claims that look wrong or overstated.";
+
+/** Same blind comparison, judged by a Gemini model (cheaper; used for the nightly library reviews). */
+async function blindPairGemini(geminiKey: string, model: string, context: string, first: Research | null, second: Research | null) {
+  const ai = new GoogleGenAI({ apiKey: geminiKey });
+  const res = await ai.models.generateContent({
+    model,
+    contents: `${context}\n\nFINDINGS A:\n${findingsBlock(first)}\n\nFINDINGS B:\n${findingsBlock(second)}`,
+    config: { systemInstruction: BLIND_PAIR_SYSTEM, responseMimeType: "application/json", responseJsonSchema: PAIR_SCHEMA },
+  });
+  const usage = res.usageMetadata;
+  const price = model.includes("flash") ? GEMINI_JAN : { input: 2, output: 12 };
+  const inr = (((usage?.promptTokenCount ?? 0) * price.input + ((usage?.candidatesTokenCount ?? 0) + (usage?.thoughtsTokenCount ?? 0)) * price.output) / 1_000_000) * INR_PER_USD;
+  return { text: res.text ?? "", inr };
+}
+
+export async function blindPair(apiKey: string, context: string, a: Research | null, b: Research | null, judge?: { model: string; geminiKey: string }) {
   const swap = Math.random() < 0.5;
   const [first, second] = swap ? [b, a] : [a, b];
+  if (judge && judge.model.startsWith("gemini")) {
+    const g = await blindPairGemini(judge.geminiKey, judge.model, context, first, second);
+    return readPair(g.text, swap, g.inr);
+  }
   const client = new Anthropic({ apiKey });
   const msg = await client.beta.messages
     .stream({
@@ -873,8 +894,7 @@ async function blindPair(apiKey: string, context: string, a: Research | null, b:
         effort: "high",
         format: { type: "json_schema", schema: PAIR_SCHEMA as unknown as Record<string, unknown> },
       },
-      system:
-        "You review two sets of current-affairs findings gathered for grading a UPSC Mains answer. Both came from the same research plan (shown). Judge each set against the plan, the question and the student's points: did it answer the fact-checks, fill the ideal-answer gaps, state facts exactly with dates and good sources (official and reputed sources over coaching or exam-prep sites), and stay useful for grading? Be strict and concrete. Use your own knowledge to flag claims that look wrong or overstated.",
+      system: BLIND_PAIR_SYSTEM,
       messages: [{ role: "user", content: `${context}\n\nFINDINGS A:\n${findingsBlock(first)}\n\nFINDINGS B:\n${findingsBlock(second)}` }],
     })
     .finalMessage();
@@ -882,6 +902,10 @@ async function blindPair(apiKey: string, context: string, a: Research | null, b:
     .filter((x): x is Anthropic.Beta.BetaTextBlock => x.type === "text")
     .map((x) => x.text)
     .join("");
+  return readPair(text, swap, inr("claude-opus-5-5", msg.usage.input_tokens, msg.usage.output_tokens));
+}
+
+function readPair(text: string, swap: boolean, reviewInr: number) {
   const parsed = JSON.parse(text) as {
     sets: { letter: string; fact_checks: number; gap_coverage: number; accuracy: number; usefulness: number; overall: number; problems: string[] }[];
     best: string;
@@ -893,7 +917,7 @@ async function blindPair(apiKey: string, context: string, a: Research | null, b:
   const gemini = swap ? rowA : rowB;
   const bestLetter = parsed.best.trim().toUpperCase();
   const best = bestLetter === "A" ? (swap ? "gemini" : "sonnet") : bestLetter === "B" ? (swap ? "sonnet" : "gemini") : "tie";
-  return { sonnet, gemini, best, summary: parsed.summary, reviewInr: inr("claude-opus-5-5", msg.usage.input_tokens, msg.usage.output_tokens) };
+  return { sonnet, gemini, best, summary: parsed.summary, reviewInr };
 }
 
 export const compareGeminiSearch = internalAction({

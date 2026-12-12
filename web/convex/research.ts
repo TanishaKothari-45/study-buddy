@@ -27,6 +27,7 @@ import {
 } from "./evaluation/currentAffairsTaxonomy";
 import { type Observation, WEB_SEARCH_FEE_USD, claudeUsage, promptVersion } from "./tracing";
 import { fanOutSearch } from "./researchFanout";
+import type { LibraryResult } from "./library/search";
 
 export type GsPaper = Paper["id"];
 
@@ -102,6 +103,21 @@ export type Research = {
   writer_usage?: { inputTokens: number; outputTokens: number };
   /** Two-step experiments: how many passages the searcher copied out. */
   passages?: number;
+  /** Current affairs library lookup (library first, web search for the rest). */
+  library?: {
+    queries: number;
+    fromLibrary: string[];
+    toWeb: number;
+    findings: number;
+    angleScores: { angle: string; job?: string; dimension?: string; best: number; kept: number }[];
+    error?: string;
+  };
+  /**
+   * Shadow mode: what the library-first version would have given for this answer
+   * (library cards + web findings for the angles the library missed), kept for the
+   * nightly blind comparison. Students see `findings`, not this.
+   */
+  library_shadow?: { mode: "shadow"; findings: ResearchFinding[]; webSearchesNeeded: number; reviewed?: boolean };
 };
 
 const ANGLES = Object.keys(ANGLE_LABELS) as Angle[];
@@ -390,6 +406,19 @@ type ResearchOpts = {
   writerModel?: string;
   /** Experiments: run the search step on Gemini with Google Search instead of Claude. */
   geminiSearch?: { apiKey: string; model?: string; thinking?: "minimal" | "low" | "medium" | "high"; batch?: boolean };
+  /**
+   * Library first: every planned query is looked up in our own current affairs
+   * library (convex/library/search.ts). Queries it answers skip the web; the rest,
+   * and every fact-check of the student's own figures, go to web search as before.
+   */
+  library?: {
+    /** shadow: students get the normal web result; the library version is saved alongside for comparison. hybrid: library first, web for the rest. */
+    mode: "shadow" | "hybrid";
+    lookup: (plan: ResearchPlan) => Promise<LibraryResult>;
+    result?: LibraryResult | null;
+    coveredAll?: boolean;
+    error?: string;
+  };
 };
 
 export type SearchMode = "single" | "fanout";
@@ -404,7 +433,10 @@ export async function runResearch(opts: ResearchOpts): Promise<Research> {
     metadata: { prompt_version: RESEARCH_PROMPT_VERSION, gs_paper: opts.gsPaper ?? undefined },
   });
   try {
-    const r = await runResearchSteps(opts, span);
+    let r = await runResearchSteps(opts, span);
+    const mu = opts.marks === 10 ? 3 : 4;
+    if (opts.library?.result && r.status === "completed") r = opts.library.mode === "hybrid" ? mergeLibrary(r, opts.library.result, mu) : withShadow(r, opts.library.result, mu);
+    else if (opts.library?.error) r.library = { queries: 0, fromLibrary: [], toWeb: 0, findings: 0, angleScores: [], error: opts.library.error };
     span?.end({
       output: { plan: r.plan, findings: r.findings, note: r.note },
       metadata: {
@@ -418,6 +450,9 @@ export async function runResearch(opts: ResearchOpts): Promise<Research> {
         findings_must_use: r.findings?.filter((f) => f.priority === "must-use").length,
         findings_unverified_link: r.findings?.filter((f) => !f.verified_link).length,
         sources_allowed: r.sources_allowed?.length,
+        library_queries: r.library?.queries,
+        library_answered: r.library?.fromLibrary.length,
+        library_findings: r.library?.findings,
       },
     });
     return r;
@@ -504,6 +539,29 @@ async function runResearchSteps(opts: ResearchOpts, span: Observation | undefine
   if (planMsg.stop_reason === "refusal") throw new Error("The research planner declined this question.");
   plan = JSON.parse(planText) as ResearchPlan;
   }
+  // 1b. Library first. Queries with a good library match leave the web-search plan;
+  // fact-check angles always stay (the library can't confirm a figure it doesn't hold).
+  if (opts.library && !plan.is_static && plan.angles.some((a) => a.queries.length)) {
+    const lookupSpan = span?.child("library lookup", { type: "span", input: { queries: plan.angles.flatMap((a) => a.queries) } });
+    try {
+      const lib = await opts.library.lookup(structuredClone(plan));
+      opts.library.result = lib;
+      if (opts.library.mode === "hybrid") {
+      const open = new Set(lib.uncoveredQueries.map((u) => `${u.angleIndex}\u0000${u.query}`));
+      plan.angles.forEach((a, ai) => {
+        if (a.job !== "fact_check") a.queries = a.queries.filter((q) => open.has(`${ai}\u0000${q}`));
+      });
+      plan.angles = plan.angles.filter((a) => a.queries.length > 0);
+      if (plan.angles.length === 0) opts.library.coveredAll = true;
+      }
+      lookupSpan?.end({ output: { findings: lib.research.findings?.length ?? 0, uncovered: lib.uncoveredQueries.length, angleScores: lib.angleScores } });
+    } catch (err) {
+      console.error("Library lookup failed; using web search only", err);
+      opts.library.error = err instanceof Error ? err.message.slice(0, 200) : String(err);
+      lookupSpan?.end({ error: err });
+    }
+  }
+
   // Keep at most queryCap queries, shared out evenly so no angle is dropped: every angle
   // (fact-checks first) gets its first query, then its second, and so on, until the cap.
   // E.g. 8 queries over 4 angles = 2-2-2-2, not 3-3-2-0.
@@ -535,6 +593,22 @@ async function runResearchSteps(opts: ResearchOpts, span: Observation | undefine
   const refused: string[] = [];
   const totalQueries = plan.angles.reduce((n, a) => n + a.queries.length, 0);
 
+  if (opts.library?.coveredAll) {
+    // The library answered every planned query: no web search needed.
+    return {
+      status: "completed",
+      model,
+      today,
+      plan: planOut,
+      queries_run: [],
+      findings: [],
+      sources_seen: [],
+      marks: opts.marks ?? null,
+      answer_points: opts.answerPoints,
+      note: "",
+      usage: { inputTokens, outputTokens, searches: 0 },
+    };
+  }
   if (plan.angles.length === 0 || totalQueries === 0) {
     return {
       status: "skipped",
@@ -992,6 +1066,61 @@ function siteOf(url: string): string {
 }
 
 /** Block of text for Gemini's grading prompt: short bullets, no links. */
+/**
+ * Add library findings to the web findings: same order and must-use cap as the
+ * web step, duplicates (same page) dropped, web findings first within a priority.
+ */
+export function mergeLibrary(r: Research, lib: LibraryResult, maxMustUse: number): Research {
+  const web = r.findings ?? [];
+  const seen = new Set(web.map((f) => normaliseUrl(f.url)));
+  const room = Math.max(3, 12 - web.length);
+  const fromLib = (lib.research.findings ?? []).filter((f) => !seen.has(normaliseUrl(f.url))).slice(0, room);
+  const merged = [...web, ...fromLib];
+  const JOB: Record<string, number> = { fact_check: 0, ideal_gap: 1, extra: 2 };
+  const PRI: Record<string, number> = { "must-use": 0, useful: 1, optional: 2 };
+  merged.sort((a, b) => (JOB[a.job ?? "extra"] ?? 3) - (JOB[b.job ?? "extra"] ?? 3) || (PRI[a.priority ?? "useful"] ?? 3) - (PRI[b.priority ?? "useful"] ?? 3));
+  let mu = 0;
+  for (const f of merged) if (f.priority === "must-use" && f.job !== "fact_check" && ++mu > maxMustUse) f.priority = "useful";
+  const fromLibraryQueries = lib.research.queries_run ?? [];
+  const uncovered = new Set(lib.uncoveredQueries.map((u) => u.query));
+  return {
+    ...r,
+    findings: merged,
+    library: {
+      queries: fromLibraryQueries.length,
+      fromLibrary: fromLibraryQueries.filter((q) => !uncovered.has(q)),
+      toWeb: r.usage?.searches ?? 0,
+      findings: fromLib.length,
+      angleScores: lib.angleScores,
+    },
+  };
+}
+
+/**
+ * Shadow mode: build the library-first version from what already ran, with no
+ * extra searches. Angles the library fully answered take library cards; the
+ * other angles (and every fact-check) keep the web findings. The library meta
+ * is recorded either way.
+ */
+export function withShadow(r: Research, lib: LibraryResult, maxMustUse: number): Research {
+  const planAngles = lib.research.plan?.angles ?? [];
+  const open = new Set(lib.uncoveredQueries.map((u) => u.angleIndex));
+  const libraryAngles = new Set(
+    planAngles
+      .map((a, i) => (a.job !== "fact_check" && a.queries.length > 0 && !open.has(i) ? `${a.job ?? "extra"}|${a.dimension ?? ""}` : null))
+      .filter((k): k is string => k !== null),
+  );
+  const webKept = (r.findings ?? []).filter((f) => f.job === "fact_check" || !libraryAngles.has(`${f.job ?? "extra"}|${f.dimension ?? ""}`));
+  const hybrid = mergeLibrary({ ...r, findings: structuredClone(webKept) }, lib, maxMustUse);
+  const factQueries = planAngles.filter((a) => a.job === "fact_check").reduce((n, a) => n + a.queries.length, 0);
+  const openNonFact = lib.uncoveredQueries.filter((u) => planAngles[u.angleIndex]?.job !== "fact_check").length;
+  return {
+    ...r,
+    library: hybrid.library,
+    library_shadow: { mode: "shadow", findings: hybrid.findings ?? [], webSearchesNeeded: Math.min(MAX_QUERIES, factQueries + openNonFact) },
+  };
+}
+
 export function researchForGradingPrompt(r: Research): string {
   if (r.status === "skipped") {
     return `**CURRENT AFFAIRS RESEARCH**: A research step judged this question static (${r.plan?.question_focus ?? ""}). Set current_affairs_feedback.relevance to "not needed" or "good to have" accordingly and do not penalise missing current affairs. Do NOT search the web.`;

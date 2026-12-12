@@ -191,4 +191,103 @@ export default defineSchema({
     .index("by_user", ["userId", "createdAt"])
     .index("by_user_slot", ["userId", "slot", "createdAt"])
     .index("by_user_domain", ["userId", "domainId", "createdAt"]),
+
+  /**
+   * Current affairs library: one card per kept item (convex/library/). A card is a
+   * one-line gist, a summary (up to ~120 words) plus the exact facts, status, date and link, tagged
+   * paper → syllabus domain → syllabus topic → current affairs subtopic → angle.
+   */
+  caItems: defineTable({
+    sourceId: v.string(),
+    sourceTier: v.union(v.literal("official"), v.literal("research"), v.literal("news"), v.literal("coaching")),
+    url: v.string(),
+    title: v.string(),
+    /** Date of the release or event on the page, YYYY-MM-DD. */
+    publishedOn: v.string(),
+    kind: v.string(),
+    /** One sentence on the exact point; what search matches on. */
+    gist: v.optional(v.string()),
+    summary: v.string(),
+    keyFacts: v.array(v.string()),
+    /** Status as on publishedOn: proposed, introduced, passed, in force, launched, ... */
+    status: v.string(),
+    /** Official name of the bill, act, scheme, report series or case, normalised; links later updates. */
+    trackKey: v.optional(v.string()),
+    trackName: v.optional(v.string()),
+    paper: gsPaper,
+    domainId: v.string(),
+    topicId: v.optional(v.string()),
+    subtopicId: v.string(),
+    angle: v.string(),
+    /** False once a newer card on the same bill replaces it. Only current cards are searched. */
+    current: v.boolean(),
+    supersededBy: v.optional(v.id("caItems")),
+    /** PRS list status, to spot when a bill moves. */
+    listStatus: v.optional(v.string()),
+    embedding: v.array(v.float64()),
+    model: v.string(),
+    promptVersion: v.string(),
+    createdAt: v.number(),
+  })
+    .index("by_url", ["url"])
+    .index("by_track", ["trackKey", "publishedOn"])
+    .index("by_source", ["sourceId", "createdAt"])
+    .index("by_subtopic", ["subtopicId", "publishedOn"])
+    .vectorIndex("by_embedding", {
+      vectorField: "embedding",
+      dimensions: 768,
+      filterFields: ["paper", "current"],
+    }),
+
+  /** Every page the intake has looked at (kept or skipped), so nothing is read or paid for twice. */
+  caSeen: defineTable({
+    url: v.string(),
+    sourceId: v.string(),
+    kept: v.boolean(),
+    reason: v.optional(v.string()),
+    seenAt: v.number(),
+  }).index("by_url", ["url"]),
+
+  /** Small key/value state for the intake jobs (last sweep per subtopic, PIB backfill cursor). */
+  caState: defineTable({
+    key: v.string(),
+    at: v.number(),
+    num: v.optional(v.number()),
+  }).index("by_key", ["key"]),
+
+  /** Nightly blind comparison (Opus) of the web result vs the library-first version of real answers. */
+  caShadowReviews: defineTable({
+    evaluationId: v.id("evaluations"),
+    at: v.number(),
+    /** Judge model; weekly Opus spot-checks re-judge pairs Flash already judged. */
+    judge: v.optional(v.string()),
+    identical: v.boolean(),
+    webOverall: v.optional(v.number()),
+    libraryOverall: v.optional(v.number()),
+    webAccuracy: v.optional(v.number()),
+    libraryAccuracy: v.optional(v.number()),
+    best: v.string(),
+    summary: v.optional(v.string()),
+    libraryProblems: v.optional(v.array(v.string())),
+    libraryFindings: v.number(),
+    webSearches: v.number(),
+    webSearchesNeeded: v.number(),
+  })
+    .index("by_at", ["at"])
+    .index("by_evaluation", ["evaluationId"]),
+
+  /** One row per intake run: what it read, kept and spent. */
+  caRuns: defineTable({
+    sourceId: v.string(),
+    startedAt: v.number(),
+    finishedAt: v.number(),
+    listed: v.number(),
+    newItems: v.number(),
+    kept: v.number(),
+    skipped: v.number(),
+    updated: v.number(),
+    errors: v.array(v.string()),
+    inputTokens: v.number(),
+    outputTokens: v.number(),
+  }).index("by_source", ["sourceId", "startedAt"]),
 });
