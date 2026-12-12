@@ -289,7 +289,7 @@ function EvaluatePageInner() {
                                         disabled={running}
                                         onClick={() => setGsPaper(p)}
                                         className={cn(
-                                            "h-10 rounded-lg border text-sm font-medium transition-colors",
+                                            "ev-chip h-10 rounded-lg border text-sm font-medium",
                                             gsPaper === p
                                                 ? "border-ev-accent bg-ev-accent/10 text-ev-accent"
                                                 : "border-ev-border text-ev-muted hover:text-ev-text",
@@ -319,7 +319,7 @@ function EvaluatePageInner() {
                                         disabled={running}
                                         onClick={() => setMarks(m)}
                                         className={cn(
-                                            "h-10 rounded-lg border text-sm font-medium transition-colors",
+                                            "ev-chip h-10 rounded-lg border text-sm font-medium",
                                             marks === m
                                                 ? "border-ev-accent bg-ev-accent/10 text-ev-accent"
                                                 : "border-ev-border text-ev-muted hover:text-ev-text",
@@ -370,8 +370,9 @@ function EvaluatePageInner() {
                         <motion.button
                             type="submit"
                             disabled={running || files.length === 0 || !gsPaper || !marks}
-                            whileTap={{ scale: 0.98 }}
-                            className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-ev-accent text-sm font-semibold text-white shadow-sm transition-colors hover:bg-ev-accent-hover disabled:cursor-not-allowed disabled:opacity-50"
+                            whileTap={{ scale: 0.97 }}
+                            data-ready={!running && files.length > 0 && !!gsPaper && !!marks}
+                            className="ev-cta flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-ev-accent text-sm font-semibold text-white shadow-sm transition-colors hover:bg-ev-accent-hover disabled:cursor-not-allowed disabled:opacity-50"
                         >
                             <AnimatePresence mode="wait" initial={false}>
                                 {running ? (

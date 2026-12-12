@@ -20,6 +20,7 @@
   --color-ev-danger: hsl(var(--danger));
   --color-ev-info: hsl(var(--info));
   --color-ev-plum: hsl(var(--plum));
+  --font-hand: var(--font-pen), "Comic Sans MS", cursive;
 }
 
 :root {
@@ -39,6 +40,9 @@
   --accent: 18 70% 55%;
   /* Soft Coral/Copper */
   --accent-hover: 18 75% 48%;
+  /* Same orange, darker, for small text: 4.95:1 on the oat background
+     (the button orange is only 3.2:1, too light for 12–14px text) */
+  --accent-ink: 18 70% 42%;
 
   --sidebar-bg: 40 30% 96%;
   --sidebar-active: 30 30% 90%;
@@ -75,6 +79,7 @@
   --accent: 35 75% 55%;
   /* Gold/Amber Glow */
   --accent-hover: 35 80% 48%;
+  --accent-ink: 35 75% 55%;
 
   --sidebar-bg: 220 12% 12%;
   --sidebar-active: 220 10% 18%;
@@ -97,6 +102,10 @@
 * {
   border-color: hsl(var(--card-border));
 }
+
+/* Orange text uses the darker ink shade so small labels stay readable.
+   Buttons, rings and fills keep the brighter brand orange. */
+.text-ev-accent { color: hsl(var(--accent-ink)); }
 
 body {
   background-color: hsl(var(--bg));
@@ -349,6 +358,68 @@ li strong {
 }
 .ev-hl[data-on="true"] { background-size: 100% 85%; }
 
+/* ── Illustrations ───────────────────────────────────────────── */
+/* Sheet settles in once; pen writes and sparks twinkle only while hovered,
+   dragged over (data-drag) or pressed. */
+@keyframes ev-art-settle { from { opacity: 0; transform: translateY(10px) rotate(-4deg); } to { opacity: 1; transform: none; } }
+.ev-art-sheet { animation: ev-art-settle .6s cubic-bezier(.2,.8,.2,1) both; }
+@keyframes ev-art-write {
+  0%, 100% { transform: rotate(0) translate(0, 0); }
+  25% { transform: rotate(-6deg) translate(-3px, 1px); }
+  50% { transform: rotate(2deg) translate(2px, -1px); }
+  75% { transform: rotate(-4deg) translate(-1px, 2px); }
+}
+.ev-art-pen { transition: transform .3s cubic-bezier(.34,1.56,.64,1); }
+.group:hover .ev-art-pen, [data-drag="true"] .ev-art-pen { animation: ev-art-write .7s ease-in-out infinite; }
+[data-drag="true"] .ev-art-sheet { transform: translateY(-6px) rotate(2deg); transition: transform .25s; }
+.ev-art-tick { stroke-dasharray: 30; stroke-dashoffset: 0; }
+.group:hover .ev-art-tick, [data-drag="true"] .ev-art-tick { animation: ev-art-tick 1.4s ease-out infinite; }
+@keyframes ev-art-tick { 0% { stroke-dashoffset: 30; } 40%, 100% { stroke-dashoffset: 0; } }
+@keyframes ev-art-twinkle { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(.4) rotate(45deg); opacity: .5; } }
+.ev-art-spark { transform-box: fill-box; transform-origin: center; }
+.group:hover .ev-art-spark, [data-drag="true"] .ev-art-spark {
+  animation: ev-art-twinkle 1.1s ease-in-out infinite; animation-delay: calc(var(--n) * .18s);
+}
+
+/* ── Choice chips: a small spring when picked ────────────────── */
+@keyframes ev-chip-pick { 0% { transform: scale(.94); } 60% { transform: scale(1.04); } 100% { transform: none; } }
+.ev-chip { transition: color .15s, background-color .15s, border-color .15s, transform .1s; }
+.ev-chip:active { transform: scale(.96); }
+.ev-chip[aria-checked="true"], .ev-chip[aria-selected="true"] { animation: ev-chip-pick .32s cubic-bezier(.34,1.56,.64,1); }
+
+/* ── Main button: wakes once when the form becomes ready ─────── */
+.ev-cta { position: relative; overflow: hidden; }
+.ev-cta::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(105deg, transparent 35%, rgb(255 255 255 / .35) 50%, transparent 65%);
+  transform: translateX(-110%);
+}
+@keyframes ev-cta-shine { to { transform: translateX(110%); } }
+@keyframes ev-cta-wake { 0% { transform: none; } 35% { transform: translateY(-3px) scale(1.015); } 70% { transform: translateY(1px); } 100% { transform: none; } }
+.ev-cta[data-ready="true"] { animation: ev-cta-wake .5s cubic-bezier(.34,1.56,.64,1); }
+.ev-cta[data-ready="true"]::after { animation: ev-cta-shine .9s .15s ease-out; }
+.ev-cta[data-ready="true"]:hover::after { animation: ev-cta-shine .9s ease-out; }
+
+/* ── Examiner's mark: score written and circled in pen ───────── */
+.ev-mark-circle { stroke-dasharray: 1; stroke-dashoffset: 1; }
+.ev-mark[data-on="true"] .ev-mark-circle { animation: ev-mark-draw .7s .45s cubic-bezier(.6,.05,.3,1) forwards; }
+@keyframes ev-mark-draw { to { stroke-dashoffset: 0; } }
+.ev-mark-num { opacity: 0; transform: scale(1.5) rotate(-8deg); }
+.ev-mark[data-on="true"] .ev-mark-num { animation: ev-mark-stamp .4s cubic-bezier(.34,1.56,.64,1) forwards; }
+@keyframes ev-mark-stamp { to { opacity: 1; transform: rotate(-6deg); } }
+.ev-mark-burst {
+  position: absolute; left: 50%; top: 50%; width: 5px; height: 5px; margin: -2.5px;
+  border-radius: 9999px; background: var(--ev-c); opacity: 0;
+}
+.ev-mark[data-on="true"] .ev-mark-burst { animation: ev-spark .6s 1.05s ease-out forwards; }
+
+/* ── Page view: the red marks are drawn on a page the first time it shows ── */
+@keyframes ev-pen-reveal { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+[data-drawn="false"] .ev-penmark > span:not(.ev-penbadge) { clip-path: inset(0 100% 0 0); }
+[data-drawn="false"] .ev-penbadge { opacity: 0; }
+[data-drawn="true"] .ev-penmark > span:not(.ev-penbadge) { animation: ev-pen-reveal .45s calc(.25s + min(var(--n), 8) * .18s) ease-out both; }
+[data-drawn="true"] .ev-penbadge { animation: ev-pop .35s calc(.15s + min(var(--n), 8) * .18s) cubic-bezier(.34,1.56,.64,1) both; }
+
 @media (prefers-reduced-motion: reduce) {
   .ev-shimmer,
   .ev-scan,
@@ -358,9 +429,27 @@ li strong {
   .ev-pen path,
   .ev-breathe,
   .ev-tick path,
-  .ev-spark {
+  .ev-spark,
+  .ev-art-sheet,
+  .ev-art-pen,
+  .ev-art-tick,
+  .ev-art-spark,
+  .ev-chip,
+  .ev-cta,
+  .ev-cta::after,
+  .ev-mark-circle,
+  .ev-mark-num,
+  .ev-mark-burst,
+  .ev-penmark > span,
+  .ev-penbadge {
     animation: none !important;
   }
+  [data-drawn] .ev-penmark > span:not(.ev-penbadge) { clip-path: none; }
+  [data-drawn] .ev-penbadge { opacity: 1; }
+  .ev-mark-circle { stroke-dashoffset: 0; }
+  .ev-mark-num { opacity: 1; transform: rotate(-6deg); }
+  [data-drag="true"] .ev-art-sheet { transform: none; }
+  .ev-mark-burst { display: none; }
   .ev-src, .ev-tick path { opacity: 1; stroke-dashoffset: 0; }
   .ev-spark { display: none; }
   .ev-hl { transition: none; }

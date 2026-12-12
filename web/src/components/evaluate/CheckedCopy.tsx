@@ -188,13 +188,14 @@ function groupForWhere(where: string, groups: AnyRecord[]): number {
 }
 
 /** The whole page with its marks. Pure CSS percentages, so it scales with the column. The active mark is bold; the rest fade. */
-function PageImage({ sp, marks, active }: { sp: SubPage; marks: Mark[]; active: number | null }) {
+function PageImage({ sp, marks, active, drawn }: { sp: SubPage; marks: Mark[]; active: number | null; drawn: boolean }) {
     const w = sp.x1 - sp.x0;
     const pct = (n: number) => `${n}%`;
     const X = (x: number) => ((x - sp.x0) / w) * 100;
     const Y = (y: number) => y / 10;
     return (
-        <div className="relative w-full overflow-hidden bg-white" style={{ aspectRatio: `${sp.ar}` }}>
+        // data-drawn: the first time a page is shown, the red marks are "drawn" on one by one (globals.css, ev-penmark).
+        <div className="relative w-full overflow-hidden bg-white" data-drawn={drawn} style={{ aspectRatio: `${sp.ar}` }}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
                 src={sp.url}
@@ -203,14 +204,14 @@ function PageImage({ sp, marks, active }: { sp: SubPage; marks: Mark[]; active: 
                 className="absolute top-0 h-full max-w-none select-none"
                 style={{ width: pct((1000 / w) * 100), left: pct((-sp.x0 / w) * 100) }}
             />
-            {marks.map((m) => {
+            {marks.map((m, mi) => {
                 const [ymin, xmin, ymax, xmax] = m.box;
                 const faded = active !== null && active !== m.num;
                 const thick = active === m.num ? 3 : 2;
                 const badge = (top: string) => (
                     <span
-                        className="pointer-events-none absolute flex h-[22px] w-[22px] items-center justify-center rounded-full bg-white/90 text-[12px] font-bold"
-                        style={{ border: `2px solid ${RED}`, color: RED, left: `max(2px, calc(${pct(X(xmin))} - 26px))`, top }}
+                        className="ev-penbadge pointer-events-none absolute flex h-[22px] w-[22px] items-center justify-center rounded-full bg-white/90 text-[12px] font-bold"
+                        style={{ border: `2px solid ${RED}`, color: RED, left: `max(2px, calc(${pct(X(xmin))} - 26px))`, top, ["--n" as string]: mi }}
                     >
                         {m.num}
                     </span>
@@ -220,7 +221,7 @@ function PageImage({ sp, marks, active }: { sp: SubPage; marks: Mark[]; active: 
                     const y = Math.min(990, ymax + 6);
                     const right = Math.max(xmax, Math.min(sp.x1, xmin + (sp.x1 - sp.x0) * 0.35));
                     return (
-                        <span key={m.num} aria-hidden className="transition-opacity" style={{ opacity: faded ? 0.4 : 1 }}>
+                        <span key={m.num} aria-hidden className="ev-penmark transition-opacity" style={{ opacity: faded ? 0.4 : 1, ["--n" as string]: mi }}>
                             <span className="pointer-events-none absolute" style={{ left: pct(X(xmin)), width: pct(X(right) - X(xmin)), top: pct(Y(y)), borderTop: `${thick}px dashed ${RED}` }} />
                             <span className="pointer-events-none absolute -translate-x-1/2 text-[20px] font-bold leading-none" style={{ color: RED, left: pct(X(xmin) + 1.5), top: `calc(${pct(Y(y))} - 2px)` }}>
                                 ^
@@ -230,7 +231,7 @@ function PageImage({ sp, marks, active }: { sp: SubPage; marks: Mark[]; active: 
                     );
                 }
                 return (
-                    <span key={m.num} aria-hidden className="transition-opacity" style={{ opacity: faded ? 0.4 : 1 }}>
+                    <span key={m.num} aria-hidden className="ev-penmark transition-opacity" style={{ opacity: faded ? 0.4 : 1, ["--n" as string]: mi }}>
                         <span
                             className="pointer-events-none absolute rounded-[6px_9px_5px_8px]"
                             style={{
@@ -505,13 +506,19 @@ function NotesColumn({ notes, onActive }: { notes: Note[]; onActive: (num: numbe
 function Slides({ slides, subPages }: { slides: Slide[]; subPages: SubPage[] }) {
     const [active, setActive] = useState(0);
     const [focus, setFocus] = useState<number | null>(null);
+    // Slides already shown keep their marks; a new one draws them once.
+    const [seen, setSeen] = useState<Set<number>>(() => new Set([0]));
+    const show = (i: number) => {
+        setActive(i);
+        setSeen((prev) => (prev.has(i) ? prev : new Set(prev).add(i)));
+    };
     const trackRef = useRef<HTMLDivElement>(null);
     const go = (i: number) => {
         const el = trackRef.current;
         if (!el) return;
         const next = Math.max(0, Math.min(slides.length - 1, i));
         el.scrollTo({ left: next * el.clientWidth, behavior: "smooth" });
-        setActive(next);
+        show(next);
         setFocus(null);
     };
     if (slides.length === 0) return null;
@@ -551,7 +558,7 @@ function Slides({ slides, subPages }: { slides: Slide[]; subPages: SubPage[] }) 
                     const el = e.currentTarget;
                     const i = Math.round(el.scrollLeft / Math.max(1, el.clientWidth));
                     if (i !== active) {
-                        setActive(i);
+                        show(i);
                         setFocus(null);
                     }
                 }}
@@ -560,7 +567,7 @@ function Slides({ slides, subPages }: { slides: Slide[]; subPages: SubPage[] }) 
                     <div key={i} className="w-full shrink-0 snap-start px-0.5">
                         <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_minmax(300px,400px)] md:gap-4">
                             <div className="self-start overflow-hidden rounded-lg border border-ev-border">
-                                <PageImage sp={subPages[s.sp]} marks={s.marks} active={i === active ? focus : null} />
+                                <PageImage sp={subPages[s.sp]} marks={s.marks} active={i === active ? focus : null} drawn={seen.has(i)} />
                             </div>
                             <NotesColumn notes={s.notes} onActive={(n) => i === active && setFocus(n)} />
                         </div>

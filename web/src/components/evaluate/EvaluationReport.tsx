@@ -22,7 +22,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { blueprintLines, idealFor } from "@/lib/blueprintLines";
-import { CountUp, Highlight, ScoreRing } from "@/components/evaluate/motion";
+import { CountUp, ExaminerMark, Highlight } from "@/components/evaluate/motion";
 import { MarginNote, PhotoStrip, usePhotoBox } from "@/components/evaluate/PhotoStrip";
 import { quoteFromWhere } from "@convex/evaluation/lineBoxes";
 import { CheckedCopy } from "@/components/evaluate/CheckedCopy";
@@ -830,7 +830,7 @@ function VerdictCard({ verdict, strengths }: { verdict: AnyRecord; strengths: st
                 </div>
                 {hasScore && (
                     <div className="flex shrink-0 flex-col items-center gap-1">
-                        <ScoreRing from={score.from} to={score.to} outOf={typeof score.out_of === "number" ? score.out_of : 10} />
+                        <ExaminerMark from={score.from} to={score.to} outOf={typeof score.out_of === "number" ? score.out_of : 10} />
                         <p className="text-[11px] font-medium uppercase tracking-wide text-ev-muted">Likely score</p>
                     </div>
                 )}
@@ -1209,16 +1209,34 @@ export function EvaluationReport({ result }: { result: AnyRecord }) {
                                     aria-selected={view === v}
                                     onClick={() => setView(v)}
                                     className={cn(
-                                        "flex-1 rounded-lg py-2 text-sm font-semibold transition-colors",
-                                        view === v ? "bg-ev-surface text-ev-text shadow-sm" : "text-ev-muted",
+                                        "relative flex-1 rounded-lg py-2 text-sm font-semibold transition-colors",
+                                        view === v ? "text-ev-text" : "text-ev-muted hover:text-ev-text",
                                     )}
                                 >
-                                    {v === "dashboard" ? "Dashboard view" : "Page view"}
+                                    {/* The white pill slides to the picked view */}
+                                    {view === v && (
+                                        <motion.span
+                                            layoutId="review-view-pill"
+                                            transition={{ type: "spring", stiffness: 500, damping: 36 }}
+                                            className="absolute inset-0 rounded-lg bg-ev-surface shadow-sm"
+                                        />
+                                    )}
+                                    <span className="relative">{v === "dashboard" ? "Dashboard view" : "Page view"}</span>
                                 </button>
                             ))}
                         </div>
                     )}
-                    {pageView ? <CheckedCopy fb={fb} top={top} /> : <AnswerVsIdeal groups={review} top={top} structure={structure} />}
+                    <AnimatePresence mode="wait" initial={false}>
+                        <motion.div
+                            key={pageView ? "page" : "dashboard"}
+                            initial={{ opacity: 0, x: pageView ? 16 : -16 }}
+                            animate={{ opacity: 1, x: 0 }}
+                            exit={{ opacity: 0, x: pageView ? -16 : 16 }}
+                            transition={{ duration: 0.18 }}
+                        >
+                            {pageView ? <CheckedCopy fb={fb} top={top} /> : <AnswerVsIdeal groups={review} top={top} structure={structure} />}
+                        </motion.div>
+                    </AnimatePresence>
                 </Section>
             )}
 
