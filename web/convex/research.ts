@@ -226,7 +226,7 @@ Work in this order:
 
 2. FOCUS. State in one sentence what the question really asks, read from its directive and key terms. Research must serve that focus, not the wider topic.
 
-3. IDEAL NEEDS. Sketch what a top answer must cover: each key demand of the question, and under it the dimensions a top answer would address (one short line each). Match the depth to the marks.
+3. IDEAL NEEDS. Sketch what a top answer must cover: each key demand of the question, and under it the dimensions a top answer would address (one short line each). Match the depth to the marks. Include "why it matters today": the latest event, report, data or judgment that makes this question relevant now.
 
 4. MAP THE ANSWER. For each ideal dimension, say whether the student covers it (covered / weak / missing). List every current-affairs fact the student used: a scheme, law, bill, judgment, committee, report, data point or event, quoted as written.
 
@@ -235,6 +235,7 @@ Work in this order:
 6. ANGLES, in three jobs, in this order:
    a. fact_check: one angle per group of related student facts, to confirm, update or correct them.
    b. ideal_gap: ideal dimensions where a recent development would earn marks, missing and weak dimensions first.
+      If the question has a recent trigger, the first ideal_gap angle is "why it matters today" (one query), unless the student already cites it.
    c. extra: other ideal dimensions, only if the budget allows.
    Every angle names the ideal dimension it serves. Drop any angle that serves the wider topic but no ideal dimension.
 
