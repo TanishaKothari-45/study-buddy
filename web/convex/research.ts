@@ -263,7 +263,7 @@ When you're done, reply with ONLY this JSON (no prose, no code fence):
 ${FINDINGS_JSON_FORMAT}`;
 }
 
-/** Search step on Gemini with Google Search (experiments). Same plan, same finding rules and JSON. */
+/** Search step on Gemini with Google Search (experiments, v6). Same finding rules and JSON as Claude. */
 function geminiSearchSystemPrompt(today: string, maxFindings: number, maxMustUse: number, maxSearches: number, paper: string | undefined, subtopicSources: string[]) {
   const paperHint: Record<string, string> = {
     GS1: "GS1 (history, culture, society, geography): Ministry of Culture, ASI, Census, NFHS, NSSO/MoSPI surveys, IMD, GSI, ISRO, ICIMOD, UN Women, UNESCO, peer-reviewed research.",
@@ -271,18 +271,59 @@ function geminiSearchSystemPrompt(today: string, maxFindings: number, maxMustUse
     GS3: "GS3 (economy, agriculture, environment, science, security, disasters): RBI, Finance Ministry, Economic Survey, Budget, MoSPI, SEBI, NITI Aayog; MoEFCC, CPCB, IPCC, UNEP, WMO; ISRO, DST; MHA, NCB, UNODC, FATF; NDMA; and economic papers such as Mint, Business Standard, Economic Times.",
     GS4: "GS4 (ethics, integrity, aptitude): ARC reports, court judgments, CVC and Lokpal, codes of conduct, and well-documented cases in reputed news.",
   };
-  return searchSystemPrompt(today, maxFindings, maxMustUse, maxSearches)
-    .replace("with the web_search tool", "with Google Search")
-    .concat(
-      `\n\nSOURCES. Search the whole web, but give preference to sources in this order:
+  return `ROLE
+You are a live current-affairs researcher for grading UPSC Civil Services Mains answers. Your only knowledge source is Google Search. Your own memory is out of date and is not allowed as a source.
+
+WHY SEARCH IS MANDATORY
+Your training data stops well before today. Laws get passed, schemes get renamed, figures get revised and reports get replaced every month, so any fact you "remember" may now be wrong. A finding written from memory is treated as an error, even if it happens to be correct.
+
+SEARCH PROTOCOL (follow every time, in this order)
+1. Read the queries in the user message. Each one is a separate Google Search you must run.
+2. Run a Google Search for every query before you write anything. Use the query as given; you may add the current or previous year to it. You have ${maxSearches} searches in total.
+3. If a search returns nothing useful, run it once more with different wording (another name for the body, the scheme, or the report).
+4. Write findings only from pages these searches returned. If the searches found nothing for a point, leave that point out. Never fill a gap from memory.
+5. There are no exceptions: even if a query looks evergreen, conceptual or already known to you, search it.
+
+RECENCY
+Treat every query as time-sensitive. The current date is given in the user message: look for the latest version of each fact as of that date (latest data release, current status of a bill or scheme, newest report edition). If two sources disagree, prefer the more recent official one and give its date.
+
+SOURCES
+Search the whole web, but give preference to sources in this order:
 1. Primary official sources: Indian government (PIB, ministries and departments, Parliament, courts, regulators, statutory commissions, state governments) and official data releases.
 2. International and research bodies: UN agencies, World Bank, IMF, WTO, other multilateral bodies, recognised think tanks and research institutes, peer-reviewed journals.
 3. Reputed national and international news: for example The Hindu, Indian Express, Hindustan Times, Mint, Business Standard, Economic Times, Down To Earth, BBC, Reuters. Use news to find and date a development; where it reports an official document or data release, prefer that original if you can find it.
-${paper && paperHint[paper] ? `For ${paperHint[paper]}\n` : ""}${subtopicSources.length ? `Sites that often carry this subtopic (examples, not a limit): ${subtopicSources.join(", ")}.\n` : ""}Write natural queries from the plan; adding the name of the body most likely to publish the development (for example "RBI", "UNODC report") is fine. Do not limit queries to particular sites.
-Always run a Google Search for each planned query before writing; never write findings from memory.
+${paper && paperHint[paper] ? `For ${paperHint[paper]}\n` : ""}${subtopicSources.length ? `Sites that often carry this subtopic (examples, not a limit): ${subtopicSources.join(", ")}.\n` : ""}Adding the name of the body most likely to publish a development (for example "RBI", "UNODC report") is fine. Do not limit queries to particular sites.
 Avoid coaching-institute and exam-prep sites, blogs, content farms, aggregators that copy other outlets, social media, and opinion pieces presented as fact. If only such a source has a fact, find the original or leave the fact out.
-For url, give the real page address of the source.`,
-    );
+For url, give the real page address of the source.
+
+FINDINGS
+Return at most ${maxFindings} findings.
+${findingRules(today, maxMustUse)}
+OUTPUT
+After searching, reply with ONLY this JSON (no prose, no code fence):
+${FINDINGS_JSON_FORMAT}`;
+}
+
+/** Gemini v6 user message: date first, then an explicit search command with one numbered query per line. */
+function geminiSearchUserMessage(today: string, header: string, angleLine: string, queries: string[]) {
+  return `Current date: ${today}.
+Perform a live Google Search now for each query below, one search per query, before writing anything:
+${queries.map((q, i) => `${i + 1}. ${q}`).join("\n")}
+
+Then write findings only from what those searches return.
+
+Context for this research:
+${header}
+Research plan (this call covers ONE angle):
+${angleLine}`;
+}
+
+/** Gemini v6 retry: one plain query per call, the simplest request Gemini reliably searches for. */
+function geminiSingleQueryMessage(today: string, query: string, angleLine: string) {
+  return `Current date: ${today}.
+Search Google right now for: ${query} ${today.slice(0, 4)}
+Read the top results, then write findings only from them, for this research angle:
+${angleLine}`;
 }
 
 export function extractJson(text: string): any {
@@ -591,56 +632,66 @@ ${planForSearch}`,
       plan.angles.map(async (a) => {
         const line = `- ${JOB_LABEL[a.job ?? "extra"]} · ${ANGLE_LABELS[a.angle] ?? a.angle} · dimension: ${a.dimension ?? "?"}${a.student_line ? ` · student wrote: "${a.student_line}"` : ""}. ${a.why}\n  queries: ${a.queries.map((q) => `"${q}"`).join(", ")}`;
         try {
-          const ask = (extra: string) =>
-            ai.models.generateContent({
-              model: gModel,
-              contents: [{ role: "user", parts: [{ text: `${header}\nResearch plan (this call covers ONE angle; search every query listed):\n${line}${extra}` }] }],
-              config: {
-                systemInstruction: geminiSearchSystemPrompt(today, 2, perAngleMustUse, a.queries.length * 2, planOut.paper ?? opts.gsPaper ?? undefined, sourcesFor(plan.subtopic_id)),
-                tools: [{ googleSearch: {} }],
-              },
-            });
-          let res = await ask("");
-          // Gemini sometimes answers from memory without searching. Ask once more; if it still
-          // didn't search, drop this angle's findings rather than keep unsourced facts.
-          if (!(res.candidates?.[0]?.groundingMetadata?.webSearchQueries?.length ?? 0)) {
-            const first = res.usageMetadata;
-            gIn += (first?.promptTokenCount ?? 0) + (first?.toolUsePromptTokenCount ?? 0);
-            gOut += (first?.candidatesTokenCount ?? 0) + (first?.thoughtsTokenCount ?? 0);
+          const config = {
+            systemInstruction: geminiSearchSystemPrompt(today, 2, perAngleMustUse, a.queries.length * 2, planOut.paper ?? opts.gsPaper ?? undefined, sourcesFor(plan.subtopic_id)),
+            tools: [{ googleSearch: {} }],
+          };
+          const call = (text: string) => ai.models.generateContent({ model: gModel, contents: [{ role: "user", parts: [{ text }] }], config });
+          const countUsage = (r: Awaited<ReturnType<typeof call>>) => {
+            const um = r.usageMetadata;
+            gIn += (um?.promptTokenCount ?? 0) + (um?.toolUsePromptTokenCount ?? 0);
+            gOut += (um?.candidatesTokenCount ?? 0) + (um?.thoughtsTokenCount ?? 0);
+          };
+          const searched = (r: Awaited<ReturnType<typeof call>>) => (r.candidates?.[0]?.groundingMetadata?.webSearchQueries?.length ?? 0) > 0;
+          let res = await call(geminiSearchUserMessage(today, header, line, a.queries));
+          let responses = [res];
+          // Gemini sometimes answers from memory without searching. Retry with one plain query
+          // per call (all at once); keep only calls that searched, drop the angle if none did.
+          if (!searched(res)) {
+            countUsage(res);
             noSearchRetries++;
-            res = await ask("\n\nYou did not search last time. Run a Google Search for each query above first, then write findings only from what the searches return. Never write findings from memory.");
-            if (!(res.candidates?.[0]?.groundingMetadata?.webSearchQueries?.length ?? 0)) {
-              const u2 = res.usageMetadata;
-              gIn += (u2?.promptTokenCount ?? 0) + (u2?.toolUsePromptTokenCount ?? 0);
-              gOut += (u2?.candidatesTokenCount ?? 0) + (u2?.thoughtsTokenCount ?? 0);
+            const singles = await Promise.all(a.queries.map((q) => call(geminiSingleQueryMessage(today, q, line))));
+            responses = singles.filter((r) => {
+              if (searched(r)) return true;
+              countUsage(r);
+              return false;
+            });
+            if (!responses.length) {
               anglesWithoutSearch.push(a.dimension ?? a.angle);
               return [] as ResearchFinding[];
             }
           }
-          const u = res.usageMetadata;
-          gIn += (u?.promptTokenCount ?? 0) + (u?.toolUsePromptTokenCount ?? 0);
-          gOut += (u?.candidatesTokenCount ?? 0) + (u?.thoughtsTokenCount ?? 0);
-          const gm = res.candidates?.[0]?.groundingMetadata;
-          const qs = gm?.webSearchQueries ?? [];
-          gSearches += qs.length;
-          queriesRun.push(...qs);
-          const chunks = gm?.groundingChunks ?? [];
-          chunkCount += chunks.length;
-          await Promise.all(chunks.map((c) => resolve(c.web?.uri ?? "")));
-          for (const c of chunks) {
-            const real = redirectToReal.get(c.web?.uri ?? "") ?? c.web?.uri ?? "";
-            if (real) seen.set(normaliseUrl(real), { title: c.web?.title ?? "", url: real, page_age: null });
-          }
-          const parsed = extractJson(res.text ?? "") as { findings?: Omit<ResearchFinding, "verified_link">[] };
           const out: ResearchFinding[] = [];
-          for (const f of parsed.findings ?? []) {
-            let url = f.url ?? "";
-            if (url.includes("vertexaisearch") || url.includes("grounding-api-redirect")) {
-              await resolve(url);
-              url = redirectToReal.get(url) ?? url;
+          for (res of responses) {
+            const u = res.usageMetadata;
+            gIn += (u?.promptTokenCount ?? 0) + (u?.toolUsePromptTokenCount ?? 0);
+            gOut += (u?.candidatesTokenCount ?? 0) + (u?.thoughtsTokenCount ?? 0);
+            const gm = res.candidates?.[0]?.groundingMetadata;
+            const qs = gm?.webSearchQueries ?? [];
+            gSearches += qs.length;
+            queriesRun.push(...qs);
+            const chunks = gm?.groundingChunks ?? [];
+            chunkCount += chunks.length;
+            await Promise.all(chunks.map((c) => resolve(c.web?.uri ?? "")));
+            for (const c of chunks) {
+              const real = redirectToReal.get(c.web?.uri ?? "") ?? c.web?.uri ?? "";
+              if (real) seen.set(normaliseUrl(real), { title: c.web?.title ?? "", url: real, page_age: null });
             }
-            const job = a.job ?? f.job;
-            out.push({ ...f, job, dimension: f.dimension || a.dimension, url, verified_link: seen.has(normaliseUrl(url)) });
+            let parsed: { findings?: Omit<ResearchFinding, "verified_link">[] } = {};
+            try {
+              parsed = extractJson(res.text ?? "");
+            } catch (err) {
+              console.error("Gemini angle reply was not JSON", err);
+            }
+            for (const f of parsed.findings ?? []) {
+              let url = f.url ?? "";
+              if (url.includes("vertexaisearch") || url.includes("grounding-api-redirect")) {
+                await resolve(url);
+                url = redirectToReal.get(url) ?? url;
+              }
+              const job = a.job ?? f.job;
+              out.push({ ...f, job, dimension: f.dimension || a.dimension, url, verified_link: seen.has(normaliseUrl(url)) });
+            }
           }
           return out;
         } catch (err) {
@@ -680,7 +731,7 @@ ${planForSearch}`,
       sources_seen: [...seen.values()].slice(0, 40),
       marks: opts.marks ?? null,
       answer_points: opts.answerPoints,
-      note: `Gemini per-angle search: ${plan.angles.length} angles, ${gSearches} Google searches, ${chunkCount} grounding sources, ${noSearchRetries} re-asked for not searching${anglesWithoutSearch.length ? `, dropped (never searched): ${anglesWithoutSearch.join("; ")}` : ""}.`,
+      note: `Gemini v6 per-angle search: ${plan.angles.length} angles, ${gSearches} Google searches, ${chunkCount} grounding sources, ${noSearchRetries} retried as single queries for not searching${anglesWithoutSearch.length ? `, dropped (never searched): ${anglesWithoutSearch.join("; ")}` : ""}.`,
       usage: { inputTokens: gIn, outputTokens: gOut, searches: gSearches },
     };
   }
