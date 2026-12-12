@@ -264,11 +264,23 @@ ${FINDINGS_JSON_FORMAT}`;
 }
 
 /** Search step on Gemini with Google Search (experiments). Same plan, same finding rules and JSON. */
-function geminiSearchSystemPrompt(today: string, maxFindings: number, maxMustUse: number, maxSearches: number, sources: string[]) {
+function geminiSearchSystemPrompt(today: string, maxFindings: number, maxMustUse: number, maxSearches: number, paper: string | undefined, subtopicSources: string[]) {
+  const paperHint: Record<string, string> = {
+    GS1: "GS1 (history, culture, society, geography): Ministry of Culture, ASI, Census, NFHS, NSSO/MoSPI surveys, IMD, GSI, ISRO, ICIMOD, UN Women, UNESCO, peer-reviewed research.",
+    GS2: "GS2 (polity, governance, social justice, international relations): Parliament and PRS, Supreme Court and High Courts, Election Commission, Law Commission, CAG, ministries, MEA, UN bodies, World Bank, WHO, UNICEF, think tanks such as ORF.",
+    GS3: "GS3 (economy, agriculture, environment, science, security, disasters): RBI, Finance Ministry, Economic Survey, Budget, MoSPI, SEBI, NITI Aayog; MoEFCC, CPCB, IPCC, UNEP, WMO; ISRO, DST; MHA, NCB, UNODC, FATF; NDMA; and economic papers such as Mint, Business Standard, Economic Times.",
+    GS4: "GS4 (ethics, integrity, aptitude): ARC reports, court judgments, CVC and Lokpal, codes of conduct, and well-documented cases in reputed news.",
+  };
   return searchSystemPrompt(today, maxFindings, maxMustUse, maxSearches)
     .replace("with the web_search tool", "with Google Search")
     .concat(
-      `\n\nSOURCES. Search only this subtopic's trusted sources: ${sources.join(", ")}. Write every Google query with site: filters for the 3 to 5 of these sites most likely to carry that development, joined by OR (for example: NDPS amendment 2025 site:pib.gov.in OR site:prsindia.org OR site:narcoticsindia.nic.in). If a query returns nothing useful, run it once more with other sites from the list. Never use coaching-institute or exam-prep sites, blogs or aggregators. For url, give the real page address of the source.`,
+      `\n\nSOURCES. Search the whole web, but give preference to sources in this order:
+1. Primary official sources: Indian government (PIB, ministries and departments, Parliament, courts, regulators, statutory commissions, state governments) and official data releases.
+2. International and research bodies: UN agencies, World Bank, IMF, WTO, other multilateral bodies, recognised think tanks and research institutes, peer-reviewed journals.
+3. Reputed national and international news: for example The Hindu, Indian Express, Hindustan Times, Mint, Business Standard, Economic Times, Down To Earth, BBC, Reuters. Use news to find and date a development; where it reports an official document or data release, prefer that original if you can find it.
+${paper && paperHint[paper] ? `For ${paperHint[paper]}\n` : ""}${subtopicSources.length ? `Sites that often carry this subtopic (examples, not a limit): ${subtopicSources.join(", ")}.\n` : ""}Write natural queries from the plan; adding the name of the body most likely to publish the development (for example "RBI", "UNODC report") is fine. Do not limit queries to particular sites.
+Avoid coaching-institute and exam-prep sites, blogs, content farms, aggregators that copy other outlets, social media, and opinion pieces presented as fact. If only such a source has a fact, find the original or leave the fact out.
+For url, give the real page address of the source.`,
     );
 }
 
@@ -580,7 +592,7 @@ ${planForSearch}`,
             model: gModel,
             contents: [{ role: "user", parts: [{ text: `${header}\nResearch plan (this call covers ONE angle; search every query listed):\n${line}` }] }],
             config: {
-              systemInstruction: geminiSearchSystemPrompt(today, 2, perAngleMustUse, a.queries.length * 2, allowed),
+              systemInstruction: geminiSearchSystemPrompt(today, 2, perAngleMustUse, a.queries.length * 2, planOut.paper ?? opts.gsPaper ?? undefined, sourcesFor(plan.subtopic_id)),
               tools: [{ googleSearch: {} }],
             },
           });
