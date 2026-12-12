@@ -191,7 +191,7 @@ export const PLAN_SCHEMA = {
 } as const;
 
 /** Hard cap on web searches per answer, planned queries and the one allowed retry together. */
-const MAX_QUERIES = 7;
+const MAX_QUERIES = 5;
 const JOB_ORDER: Record<AngleJob, number> = { fact_check: 0, ideal_gap: 1, extra: 2 };
 
 /** Rules every search call follows when writing findings (shared by both search modes). */
