@@ -196,6 +196,10 @@ export const runGroup = internalAction({
   handler: async (ctx, { group }) => {
     const topics = WEEKLY_GROUPS[group];
     if (!topics) throw new Error(`Unknown group ${group}. Groups: ${Object.keys(WEEKLY_GROUPS).join(", ")}`);
+    // LIBRARY_SWEEP_EVERY_WEEKS=2 sweeps each group every other week (cheaper, slower to refresh).
+    const every = Math.max(1, Number(process.env.LIBRARY_SWEEP_EVERY_WEEKS) || 1);
+    const week = Math.floor(Date.now() / (7 * 86_400_000));
+    if (week % every !== 0) return { group, skipped: `runs every ${every} weeks` };
     const ids = librarySubtopics()
       .filter((s) => topics.includes(topicOf(s.id)))
       .map((s) => s.id);
