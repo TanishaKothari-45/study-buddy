@@ -413,7 +413,8 @@ export const ingestUrls = internalAction({
   handler: async (ctx, { urls, sourceId, force }) => {
     const startedAt = Date.now();
     const sid = sourceId ?? "manual";
-    const tier = sourceById(sid)?.tier ?? "official";
+    // Known sources have a fixed tier; anything else (e.g. research_findings) is tiered by host.
+    const fixedTier = sourceById(sid)?.tier;
     const fresh = force ? new Set(urls) : await unseen(ctx, urls);
     const tally = newTally();
     await pool(
@@ -425,7 +426,7 @@ export const ingestUrls = internalAction({
           const pib = parsePibPage(html);
           const title = pib?.title || htmlToText(html.match(/<title>([\s\S]*?)<\/title>/i)?.[1] ?? url);
           const text = pib?.text || htmlToText(html.match(/<body[\s\S]*<\/body>/i)?.[0] ?? html);
-          await processPage(ctx, tally, { sourceId: sid, tier, page: { url, title, text, publishedOn: pib?.publishedOn, sourceName: sourceById(sid)?.name ?? new URL(url).hostname } });
+          await processPage(ctx, tally, { sourceId: sid, tier: fixedTier ?? tierOfHost(url), page: { url, title, text, publishedOn: pib?.publishedOn, sourceName: sourceById(sid)?.name ?? new URL(url).hostname } });
         } catch (err) {
           tally.errors.push(`${url}: ${err instanceof Error ? err.message.slice(0, 200) : String(err)}`);
         }
