@@ -826,3 +826,238 @@ export const compareSearchModels = internalAction({
     return { reportUrl, questions: k, summary };
   },
 });
+
+
+// ---------------------------------------------------------------------------
+// Search step on Gemini Flash with Google Search vs the Sonnet research already
+// saved on each evaluation. Gemini gets the SAME saved Sonnet plan (angles,
+// queries, student facts), so only the search step differs. Opus reviews the
+// two finding sets blind.
+//
+//   npx convex run experiments:compareGeminiSearch '{"count": 3}'
+// ---------------------------------------------------------------------------
+
+/** Gemini 3.8 Flash list price from 1 Jan 2027 (USD per 1M), and Google Search grounding after the 5,000 free searches a month. */
+const GEMINI_JAN = { input: 1.5, output: 7.5 };
+const GEMINI_SEARCH_USD = 0.014;
+
+const PAIR_SCHEMA = {
+  type: "object",
+  properties: {
+    sets: MULTI_COMPARE_SCHEMA_SETS(),
+    best: { type: "string", description: "A, B, or tie" },
+    summary: { type: "string", description: "Two or three plain sentences" },
+  },
+  required: ["sets", "best", "summary"],
+  additionalProperties: false,
+};
+
+function MULTI_COMPARE_SCHEMA_SETS() {
+  return SEARCH_COMPARE_SCHEMA.properties.sets;
+}
+
+async function blindPair(apiKey: string, context: string, a: Research | null, b: Research | null) {
+  const swap = Math.random() < 0.5;
+  const [first, second] = swap ? [b, a] : [a, b];
+  const client = new Anthropic({ apiKey });
+  const msg = await client.beta.messages
+    .stream({
+      model: "claude-opus-5-5",
+      max_tokens: 16000,
+      betas: ["server-side-fallback-2026-07-01"],
+      fallbacks: "default",
+      output_config: {
+        effort: "high",
+        format: { type: "json_schema", schema: PAIR_SCHEMA as unknown as Record<string, unknown> },
+      },
+      system:
+        "You review two sets of current-affairs findings gathered for grading a UPSC Mains answer. Both came from the same research plan (shown). Judge each set against the plan, the question and the student's points: did it answer the fact-checks, fill the ideal-answer gaps, state facts exactly with dates and good sources (official and reputed sources over coaching or exam-prep sites), and stay useful for grading? Be strict and concrete. Use your own knowledge to flag claims that look wrong or overstated.",
+      messages: [{ role: "user", content: `${context}\n\nFINDINGS A:\n${findingsBlock(first)}\n\nFINDINGS B:\n${findingsBlock(second)}` }],
+    })
+    .finalMessage();
+  const text = msg.content
+    .filter((x): x is Anthropic.Beta.BetaTextBlock => x.type === "text")
+    .map((x) => x.text)
+    .join("");
+  const parsed = JSON.parse(text) as {
+    sets: { letter: string; fact_checks: number; gap_coverage: number; accuracy: number; usefulness: number; overall: number; problems: string[] }[];
+    best: string;
+    summary: string;
+  };
+  const rowA = parsed.sets.find((p) => p.letter.trim().toUpperCase() === "A");
+  const rowB = parsed.sets.find((p) => p.letter.trim().toUpperCase() === "B");
+  const sonnet = swap ? rowB : rowA;
+  const gemini = swap ? rowA : rowB;
+  const bestLetter = parsed.best.trim().toUpperCase();
+  const best = bestLetter === "A" ? (swap ? "gemini" : "sonnet") : bestLetter === "B" ? (swap ? "sonnet" : "gemini") : "tie";
+  return { sonnet, gemini, best, summary: parsed.summary, reviewInr: inr("claude-opus-5-5", msg.usage.input_tokens, msg.usage.output_tokens) };
+}
+
+export const compareGeminiSearch = internalAction({
+  args: { count: v.optional(v.number()), skip: v.optional(v.number()) },
+  handler: async (ctx, { count, skip }) => {
+    const apiKey = cleanKey(process.env.ANTHROPIC_API_KEY);
+    const geminiKey = cleanKey(process.env.GEMINI_API_KEY);
+    if (!apiKey || !geminiKey) throw new Error("ANTHROPIC_API_KEY and GEMINI_API_KEY must be set.");
+    const n = count ?? 3;
+    const all: {
+      evaluationId: string;
+      question: string;
+      marks: number | null;
+      gsPaper: string | null;
+      answerPoints: string[];
+      storedPlan: unknown;
+      storedResearch: unknown;
+    }[] = await ctx.runQuery(internal.experimentsData.recentForPlanTest, { count: (n + (skip ?? 0)) * 3 });
+    const items = all
+      .filter((i) => {
+        const p = i.storedPlan as { angles?: { queries?: string[] }[] } | null;
+        const r = i.storedResearch as Research | null;
+        return !!p?.angles?.some((a) => a.queries?.length) && !!r?.findings?.length;
+      })
+      .slice(skip ?? 0, (skip ?? 0) + n);
+    if (items.length === 0) throw new Error("No completed evaluations with saved Sonnet research to compare against.");
+    const today = todayInIndia();
+
+    const results = await Promise.all(
+      items.map(async (item) => {
+        const sonnet = item.storedResearch as Research;
+        const started = Date.now();
+        let gemini: Research | null = null;
+        let error: string | undefined;
+        try {
+          gemini = await runResearch({
+            question: item.question,
+            marks: item.marks,
+            answerPoints: item.answerPoints,
+            gsPaper: item.gsPaper as GsPaper | null,
+            apiKey,
+            presetPlan: item.storedPlan as ResearchPlan,
+            geminiSearch: { apiKey: geminiKey },
+          });
+        } catch (err) {
+          error = err instanceof Error ? err.message.slice(0, 300) : String(err);
+        }
+        const seconds = (Date.now() - started) / 1000;
+        const plan = item.storedPlan as ResearchPlan;
+        const context = `${planUserMessage(item.question, item.marks, item.answerPoints)}\n\nRESEARCH PLAN (both sets used this):\n${JSON.stringify(
+          { question_focus: plan.question_focus, ideal_needs: plan.ideal_needs, angles: plan.angles },
+          null,
+          1,
+        )}`;
+        let review: Awaited<ReturnType<typeof blindPair>> | null = null;
+        try {
+          review = await blindPair(apiKey, context, sonnet, gemini);
+        } catch (err) {
+          console.error("Blind review failed", err);
+        }
+        return { item, sonnet, gemini, error, seconds, review };
+      }),
+    );
+
+    const mustUse = (r: Research | null) => r?.findings?.filter((f) => f.priority === "must-use").length ?? 0;
+    const geminiTokensInr = (r: Research | null) =>
+      r?.usage ? ((r.usage.inputTokens * GEMINI_JAN.input + r.usage.outputTokens * GEMINI_JAN.output) / 1_000_000) * INR_PER_USD : 0;
+    const geminiSearchInr = (r: Research | null) => (r?.usage?.searches ?? 0) * GEMINI_SEARCH_USD * INR_PER_USD;
+
+    const lines: string[] = [
+      `# Search step: Sonnet (saved) vs Gemini Flash + Google Search (${today})`,
+      "",
+      `Gemini got the same saved Sonnet plan for each answer, so only the search step differs. The Sonnet findings are the ones saved with the evaluation. Scores are from a blind review by Claude Opus 5.5. ₹ at ${INR_PER_USD} per dollar. Sonnet ₹ includes its ₹2-ish plan call (saved together). Gemini ₹ uses the price from 1 Jan 2027; Google searches are free for the first 5,000 a month, then $14 per 1,000 (shown separately).`,
+      "",
+    ];
+    const tot = { sOverall: 0, gOverall: 0, n: 0, sWins: 0, gWins: 0, sInr: 0, gTok: 0, gSearchInr: 0, gSearches: 0, sF: 0, gF: 0, sM: 0, gM: 0, gUnverified: 0 };
+    let reviewInr = 0;
+    for (const [qi, r] of results.entries()) {
+      if (r.review) reviewInr += r.review.reviewInr;
+      const sInr = searchInr(r.sonnet);
+      tot.sInr += sInr;
+      tot.gTok += geminiTokensInr(r.gemini);
+      tot.gSearchInr += geminiSearchInr(r.gemini);
+      tot.gSearches += r.gemini?.usage?.searches ?? 0;
+      tot.sF += r.sonnet.findings?.length ?? 0;
+      tot.gF += r.gemini?.findings?.length ?? 0;
+      tot.sM += mustUse(r.sonnet);
+      tot.gM += mustUse(r.gemini);
+      tot.gUnverified += r.gemini?.findings?.filter((f) => !f.verified_link).length ?? 0;
+      if (r.review?.sonnet && r.review?.gemini) {
+        tot.sOverall += r.review.sonnet.overall;
+        tot.gOverall += r.review.gemini.overall;
+        tot.n++;
+      }
+      if (r.review?.best === "sonnet") tot.sWins++;
+      if (r.review?.best === "gemini") tot.gWins++;
+      lines.push(`## Answer ${qi + 1}`, "", `> ${r.item.question}`, "", `Marks: ${r.item.marks ?? "?"} · Paper: ${r.item.gsPaper ?? "not given"} · Evaluation ${r.item.evaluationId}`, "");
+      lines.push(
+        "| Search step | Overall | Fact-checks | Gap coverage | Accuracy | Usefulness | Findings (must-use) | Searches | ₹ |",
+        "|---|---|---|---|---|---|---|---|---|",
+      );
+      const row = (label: string, s: { overall: number; fact_checks: number; gap_coverage: number; accuracy: number; usefulness: number } | undefined, res: Research | null, money: string) =>
+        `| ${label} | ${s?.overall ?? "-"} | ${s?.fact_checks ?? "-"} | ${s?.gap_coverage ?? "-"} | ${s?.accuracy ?? "-"} | ${s?.usefulness ?? "-"} | ${res?.findings?.length ?? 0} (${mustUse(res)}) | ${res?.usage?.searches ?? 0} | ${money} |`;
+      lines.push(row(`Sonnet (saved, ${r.sonnet.search_model ?? r.sonnet.model ?? "?"})`, r.review?.sonnet, r.sonnet, sInr.toFixed(2)));
+      lines.push(
+        row(
+          `Gemini Flash + Google Search${r.error ? ` (failed: ${r.error})` : ""}`,
+          r.review?.gemini,
+          r.gemini,
+          `${geminiTokensInr(r.gemini).toFixed(2)} tokens + ${geminiSearchInr(r.gemini).toFixed(2)} searches after free tier`,
+        ),
+      );
+      if (r.review) {
+        lines.push("", `**Reviewer:** ${r.review.summary}`, "", `Better set: ${r.review.best}`, "");
+        if (r.review.sonnet?.problems.length) lines.push(`- **Sonnet:** ${r.review.sonnet.problems.join(" · ")}`);
+        if (r.review.gemini?.problems.length) lines.push(`- **Gemini:** ${r.review.gemini.problems.join(" · ")}`);
+      }
+      lines.push(
+        "",
+        "<details><summary>Findings</summary>",
+        "",
+        "### Sonnet (saved)",
+        "",
+        "```",
+        findingsBlock(r.sonnet),
+        "```",
+        "",
+        "### Gemini Flash + Google Search",
+        "",
+        "```",
+        findingsBlock(r.gemini),
+        "```",
+        "",
+        `Gemini's searches: ${(r.gemini?.queries_run ?? []).join(" | ")}`,
+        "",
+        `Gemini's sources: ${(r.gemini?.sources_seen ?? []).map((x) => x.title).join(", ")}`,
+        "",
+        "</details>",
+        "",
+      );
+    }
+    const k = items.length;
+    const summary = {
+      answers: k,
+      sonnet: {
+        avgOverall: tot.n ? Number((tot.sOverall / tot.n).toFixed(1)) : null,
+        judgedBetter: `${tot.sWins} of ${k}`,
+        avgInr: Number((tot.sInr / k).toFixed(2)),
+        avgFindings: Number((tot.sF / k).toFixed(1)),
+        avgMustUse: Number((tot.sM / k).toFixed(1)),
+      },
+      gemini: {
+        avgOverall: tot.n ? Number((tot.gOverall / tot.n).toFixed(1)) : null,
+        judgedBetter: `${tot.gWins} of ${k}`,
+        avgInrTokens: Number((tot.gTok / k).toFixed(2)),
+        avgInrSearchesAfterFreeTier: Number((tot.gSearchInr / k).toFixed(2)),
+        avgSearches: Number((tot.gSearches / k).toFixed(1)),
+        avgFindings: Number((tot.gF / k).toFixed(1)),
+        avgMustUse: Number((tot.gM / k).toFixed(1)),
+        findingsWithUnseenSource: tot.gUnverified,
+        failures: results.filter((r) => r.error).length,
+      },
+      blindReviewInr: Number(reviewInr.toFixed(2)),
+    };
+    lines.splice(4, 0, "## Summary", "", "```", JSON.stringify(summary, null, 1), "```", "");
+    const storageId = await ctx.storage.store(new Blob([lines.join("\n")], { type: "text/markdown" }));
+    const reportUrl = await ctx.storage.getUrl(storageId);
+    return { reportUrl, summary };
+  },
+});

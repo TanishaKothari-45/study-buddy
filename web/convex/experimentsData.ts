@@ -25,6 +25,7 @@ export const recentForPlanTest = internalQuery({
         answerPoints: research.answer_points,
         storedPlan: research.plan ?? null,
         storedModel: research.model ?? null,
+        storedResearch: e.research ?? null,
       });
     }
     return out;

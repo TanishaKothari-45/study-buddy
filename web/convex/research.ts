@@ -16,6 +16,7 @@
  */
 
 import Anthropic from "@anthropic-ai/sdk";
+import { GoogleGenAI } from "@google/genai";
 import {
   type Paper,
   ANGLE_LABELS,
@@ -94,6 +95,8 @@ export type Research = {
   note?: string;
   error?: string;
   usage?: { inputTokens: number; outputTokens: number; searches: number; cacheReadTokens?: number; cacheWriteTokens?: number };
+  /** Which engine ran the search step (experiments); default is Claude's web search. */
+  search_backend?: "claude" | "gemini";
   /** Two-step experiments: the model that wrote findings from extracted passages, and its tokens. */
   writer_model?: string;
   writer_usage?: { inputTokens: number; outputTokens: number };
@@ -260,6 +263,15 @@ When you're done, reply with ONLY this JSON (no prose, no code fence):
 ${FINDINGS_JSON_FORMAT}`;
 }
 
+/** Search step on Gemini with Google Search (experiments). Same plan, same finding rules and JSON. */
+function geminiSearchSystemPrompt(today: string, maxFindings: number, maxMustUse: number, maxSearches: number) {
+  return searchSystemPrompt(today, maxFindings, maxMustUse, maxSearches)
+    .replace("with the web_search tool", "with Google Search")
+    .concat(
+      "\n\nPrefer official and reputed sources (government sites such as pib.gov.in and ministry sites, PRS, courts, regulators, RBI, NITI Aayog, UN bodies, established newspapers). Do not use coaching-institute or exam-prep sites as sources. For url, give the real page address of the source.",
+    );
+}
+
 export function extractJson(text: string): any {
   const cleaned = text.trim().replace(/^```(?:json)?/, "").replace(/```$/, "").trim();
   try {
@@ -306,6 +318,8 @@ type ResearchOpts = {
   maxQueries?: number;
   /** Two-step search (experiments): the search model copies exact passages, then this model writes the findings. */
   writerModel?: string;
+  /** Experiments: run the search step on Gemini with Google Search instead of Claude. */
+  geminiSearch?: { apiKey: string; model?: string };
 };
 
 export type SearchMode = "single" | "fanout";
@@ -536,6 +550,61 @@ ${planForSearch}`,
   const maxSearches = Math.min(queryCap, totalQueries + 1);
   // Dynamic filtering runs in a code sandbox; a resumed turn must reuse it.
   let containerId: string | undefined;
+
+  if (opts.geminiSearch) {
+    const gModel = opts.geminiSearch.model ?? "gemini-3.8-flash";
+    const ai = new GoogleGenAI({ apiKey: opts.geminiSearch.apiKey, httpOptions: { timeout: 300_000 } });
+    const res = await ai.models.generateContent({
+      model: gModel,
+      contents: [{ role: "user", parts: [{ text: messages[0].content as string }] }],
+      config: {
+        systemInstruction: geminiSearchSystemPrompt(today, maxFindings, maxMustUse, maxSearches),
+        tools: [{ googleSearch: {} }],
+      },
+    });
+    const u = res.usageMetadata;
+    const gm = res.candidates?.[0]?.groundingMetadata;
+    const gQueries = gm?.webSearchQueries ?? [];
+    for (const c of gm?.groundingChunks ?? []) {
+      const title = c.web?.title ?? "";
+      // Grounding links are redirect URLs; the title is the site's domain. Key by domain.
+      if (title) seen.set(`domain:${title.replace(/^www\./, "")}`, { title, url: c.web?.uri ?? "", page_age: null });
+    }
+    queriesRun.push(...gQueries);
+    const gText = res.text ?? "";
+    const gParsed = extractJson(gText) as { findings?: Omit<ResearchFinding, "verified_link">[]; note?: string };
+    const domainSeen = (url: string) => {
+      try {
+        const host = new URL(url).hostname.replace(/^www\./, "");
+        return [...seen.keys()].some((k) => k.startsWith("domain:") && (host === k.slice(7) || host.endsWith(`.${k.slice(7)}`)));
+      } catch {
+        return false;
+      }
+    };
+    const gFindings: ResearchFinding[] = (gParsed.findings ?? []).slice(0, maxFindings).map((f) => ({ ...f, verified_link: domainSeen(f.url ?? "") }));
+    return {
+      status: "completed",
+      model,
+      search_model: gModel,
+      search_backend: "gemini",
+      search_mode: "single",
+      today,
+      plan: planOut,
+      sources_allowed: [],
+      queries_run: queriesRun,
+      findings: gFindings,
+      sources_seen: [...seen.values()].slice(0, 40),
+      marks: opts.marks ?? null,
+      answer_points: opts.answerPoints,
+      note: gParsed.note || undefined,
+      usage: {
+        // Prompt plus the search material Gemini read (toolUsePromptTokenCount), billed as input.
+        inputTokens: (u?.promptTokenCount ?? 0) + (u?.toolUsePromptTokenCount ?? 0),
+        outputTokens: (u?.candidatesTokenCount ?? 0) + (u?.thoughtsTokenCount ?? 0),
+        searches: gQueries.length,
+      },
+    };
+  }
 
   for (let i = 0; i <= MAX_PAUSE_RESUMES + 2; i++) {
     const searchGen = span?.child(i === 0 ? "research web search" : `research web search (resume ${i})`, {
