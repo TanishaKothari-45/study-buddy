@@ -304,18 +304,36 @@ After searching, reply with ONLY this JSON (no prose, no code fence):
 ${FINDINGS_JSON_FORMAT}`;
 }
 
-/** Gemini v6 user message: date first, then an explicit search command with one numbered query per line. */
+/** Gemini v7 user message: date first, then the angle's queries as one batch with ids; each searched once, no repeats. */
 function geminiSearchUserMessage(today: string, header: string, angleLine: string, queries: string[]) {
+  const batch = JSON.stringify({ search_batch: queries.map((q, i) => ({ id: i + 1, query: q })) }, null, 1);
   return `Current date: ${today}.
-Perform a live Google Search now for each query below, one search per query, before writing anything:
-${queries.map((q, i) => `${i + 1}. ${q}`).join("\n")}
+Perform a live Google Search now for EVERY query in this batch, before writing anything:
+${batch}
 
-Then write findings only from what those searches return.
+Batch rules:
+- Every id must be searched. Skipping an id is not allowed, even if another search seems to cover it.
+- Search each id once. Do not repeat a query or run near-copies of one; spend searches on different queries, not the same one twice.
+- You may add the current or previous year to a query, but keep its subject.
+Then write findings only from what those searches return, and cover each id's topic if its search found anything useful.
 
 Context for this research:
 ${header}
 Research plan (this call covers ONE angle):
 ${angleLine}`;
+}
+
+/** Rough check that a planned query was searched: most of its key words appear in one search Gemini ran. */
+function querySearched(planned: string, ran: string[]): boolean {
+  const words = (t: string) => t.toLowerCase().replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter((w) => w.length > 2 && !/^20\d\d$/.test(w));
+  const want = new Set(words(planned));
+  if (!want.size) return true;
+  return ran.some((r) => {
+    const got = new Set(words(r));
+    let hit = 0;
+    for (const w of want) if (got.has(w)) hit++;
+    return hit / want.size >= 0.5;
+  });
 }
 
 /** Gemini v6 retry: one plain query per call, the simplest request Gemini reliably searches for. */
@@ -617,6 +635,8 @@ ${planForSearch}`,
     let chunkCount = 0;
     let noSearchRetries = 0;
     const anglesWithoutSearch: string[] = [];
+    const missedQueries: string[] = [];
+    const neverSearched: string[] = [];
     const redirectToReal = new Map<string, string>();
     const resolve = async (uri: string) => {
       if (!uri || redirectToReal.has(uri)) return;
@@ -645,21 +665,30 @@ ${planForSearch}`,
           const searched = (r: Awaited<ReturnType<typeof call>>) => (r.candidates?.[0]?.groundingMetadata?.webSearchQueries?.length ?? 0) > 0;
           let res = await call(geminiSearchUserMessage(today, header, line, a.queries));
           let responses = [res];
-          // Gemini sometimes answers from memory without searching. Retry with one plain query
-          // per call (all at once); keep only calls that searched, drop the angle if none did.
+          // Gemini decides for itself which queries to search, and can skip some. Check each
+          // planned query against what it searched; send each missed query as its own plain
+          // request (all at once) and keep only the calls that searched.
+          const ranFirst = res.candidates?.[0]?.groundingMetadata?.webSearchQueries ?? [];
+          const missed = searched(res) ? a.queries.filter((q) => !querySearched(q, ranFirst)) : a.queries;
           if (!searched(res)) {
             countUsage(res);
-            noSearchRetries++;
-            const singles = await Promise.all(a.queries.map((q) => call(geminiSingleQueryMessage(today, q, line))));
-            responses = singles.filter((r) => {
-              if (searched(r)) return true;
-              countUsage(r);
-              return false;
+            responses = [];
+          }
+          if (missed.length) {
+            noSearchRetries += missed.length;
+            missedQueries.push(...missed);
+            const singles = await Promise.all(missed.map((q) => call(geminiSingleQueryMessage(today, q, line))));
+            singles.forEach((r, i) => {
+              if (searched(r)) responses.push(r);
+              else {
+                countUsage(r);
+                neverSearched.push(missed[i]);
+              }
             });
-            if (!responses.length) {
-              anglesWithoutSearch.push(a.dimension ?? a.angle);
-              return [] as ResearchFinding[];
-            }
+          }
+          if (!responses.length) {
+            anglesWithoutSearch.push(a.dimension ?? a.angle);
+            return [] as ResearchFinding[];
           }
           const out: ResearchFinding[] = [];
           for (res of responses) {
@@ -731,7 +760,7 @@ ${planForSearch}`,
       sources_seen: [...seen.values()].slice(0, 40),
       marks: opts.marks ?? null,
       answer_points: opts.answerPoints,
-      note: `Gemini v6 per-angle search: ${plan.angles.length} angles, ${gSearches} Google searches, ${chunkCount} grounding sources, ${noSearchRetries} retried as single queries for not searching${anglesWithoutSearch.length ? `, dropped (never searched): ${anglesWithoutSearch.join("; ")}` : ""}.`,
+      note: `Gemini v7 per-angle search: ${plan.angles.length} angles, ${totalQueries} planned queries, ${gSearches} Google searches (${new Set(queriesRun.map((q) => q.toLowerCase().trim())).size} distinct), ${chunkCount} grounding sources, ${noSearchRetries} planned queries skipped at first and re-sent alone${missedQueries.length ? ` (${missedQueries.join("; ")})` : ""}${neverSearched.length ? `, never searched even alone: ${neverSearched.join("; ")}` : ""}${anglesWithoutSearch.length ? `, dropped (never searched): ${anglesWithoutSearch.join("; ")}` : ""}.`,
       usage: { inputTokens: gIn, outputTokens: gOut, searches: gSearches },
     };
   }

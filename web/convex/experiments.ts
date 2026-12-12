@@ -897,8 +897,10 @@ async function blindPair(apiKey: string, context: string, a: Research | null, b:
 }
 
 export const compareGeminiSearch = internalAction({
-  args: { count: v.optional(v.number()), skip: v.optional(v.number()) },
-  handler: async (ctx, { count, skip }) => {
+  args: { count: v.optional(v.number()), skip: v.optional(v.number()), freshSonnet: v.optional(v.boolean()) },
+  handler: async (ctx, { count, skip, freshSonnet }) => {
+    // Default: run Sonnet again now on the same plan and cap, instead of the saved (older, sometimes 12-search) research.
+    const fresh = freshSonnet ?? true;
     const apiKey = cleanKey(process.env.ANTHROPIC_API_KEY);
     const geminiKey = cleanKey(process.env.GEMINI_API_KEY);
     if (!apiKey || !geminiKey) throw new Error("ANTHROPIC_API_KEY and GEMINI_API_KEY must be set.");
@@ -924,25 +926,34 @@ export const compareGeminiSearch = internalAction({
 
     const results = await Promise.all(
       items.map(async (item) => {
-        const sonnet = item.storedResearch as Research;
         const started = Date.now();
         let gemini: Research | null = null;
         let error: string | undefined;
-        try {
-          gemini = await runResearch({
-            question: item.question,
-            marks: item.marks,
-            answerPoints: item.answerPoints,
-            gsPaper: item.gsPaper as GsPaper | null,
-            apiKey,
-            presetPlan: item.storedPlan as ResearchPlan,
-            geminiSearch: { apiKey: geminiKey },
-          });
-        } catch (err) {
-          error = err instanceof Error ? err.message.slice(0, 300) : String(err);
-        }
+        const base = {
+          question: item.question,
+          marks: item.marks,
+          answerPoints: item.answerPoints,
+          gsPaper: item.gsPaper as GsPaper | null,
+          apiKey,
+        };
+        // Each run gets its own copy of the plan (runResearch trims it to the search cap in place).
+        const [g, s] = await Promise.all([
+          runResearch({ ...base, presetPlan: structuredClone(item.storedPlan) as ResearchPlan, geminiSearch: { apiKey: geminiKey } }).catch((err) => {
+            error = err instanceof Error ? err.message.slice(0, 300) : String(err);
+            return null;
+          }),
+          fresh
+            ? runResearch({ ...base, presetPlan: structuredClone(item.storedPlan) as ResearchPlan }).catch((err) => {
+                console.error("Fresh Sonnet run failed; using the saved research", err);
+                return null;
+              })
+            : Promise.resolve(null),
+        ]);
+        gemini = g;
+        const sonnet = (s ?? item.storedResearch) as Research;
         const seconds = (Date.now() - started) / 1000;
-        const plan = item.storedPlan as ResearchPlan;
+        // Both runs used the same trimmed plan; show the reviewer that one.
+        const plan = (gemini?.plan ?? sonnet.plan ?? item.storedPlan) as ResearchPlan;
         const context = `${planUserMessage(item.question, item.marks, item.answerPoints)}\n\nRESEARCH PLAN (both sets used this):\n${JSON.stringify(
           { question_focus: plan.question_focus, ideal_needs: plan.ideal_needs, angles: plan.angles },
           null,
@@ -966,7 +977,7 @@ export const compareGeminiSearch = internalAction({
     const lines: string[] = [
       `# Search step: Sonnet (saved) vs Gemini Flash + Google Search (${today})`,
       "",
-      `Gemini got the same saved Sonnet plan for each answer, so only the search step differs. The Sonnet findings are the ones saved with the evaluation. Scores are from a blind review by Claude Opus 5.5. ₹ at ${INR_PER_USD} per dollar. Sonnet ₹ includes its ₹2-ish plan call (saved together). Gemini ₹ uses the price from 1 Jan 2027; Google searches are free for the first 5,000 a month, then $14 per 1,000 (shown separately).`,
+      `Gemini got the same saved Sonnet plan for each answer, so only the search step differs. ${fresh ? "Sonnet was run again now on the same plan with the same search cap, so both had the same queries." : "The Sonnet findings are the ones saved with the evaluation."} Scores are from a blind review by Claude Opus 5.5. ₹ at ${INR_PER_USD} per dollar. ${fresh ? "Sonnet ₹ is the search step only (the plan was reused)." : "Sonnet ₹ includes its ₹2-ish plan call (saved together)."} Gemini ₹ uses the price from 1 Jan 2027; Google searches are free for the first 5,000 a month, then $14 per 1,000 (shown separately).`,
       "",
     ];
     const tot = { sOverall: 0, gOverall: 0, n: 0, sWins: 0, gWins: 0, sInr: 0, gTok: 0, gSearchInr: 0, gSearches: 0, sF: 0, gF: 0, sM: 0, gM: 0, gUnverified: 0 };
@@ -997,7 +1008,7 @@ export const compareGeminiSearch = internalAction({
       );
       const row = (label: string, s: { overall: number; fact_checks: number; gap_coverage: number; accuracy: number; usefulness: number } | undefined, res: Research | null, money: string) =>
         `| ${label} | ${s?.overall ?? "-"} | ${s?.fact_checks ?? "-"} | ${s?.gap_coverage ?? "-"} | ${s?.accuracy ?? "-"} | ${s?.usefulness ?? "-"} | ${res?.findings?.length ?? 0} (${mustUse(res)}) | ${res?.usage?.searches ?? 0} | ${money} |`;
-      lines.push(row(`Sonnet (saved, ${r.sonnet.search_model ?? r.sonnet.model ?? "?"})`, r.review?.sonnet, r.sonnet, sInr.toFixed(2)));
+      lines.push(row(`Sonnet (${fresh ? "fresh" : "saved"}, ${r.sonnet.search_model ?? r.sonnet.model ?? "?"})`, r.review?.sonnet, r.sonnet, sInr.toFixed(2)));
       lines.push(
         row(
           `Gemini Flash + Google Search${r.error ? ` (failed: ${r.error})` : ""}`,
@@ -1015,7 +1026,7 @@ export const compareGeminiSearch = internalAction({
         "",
         "<details><summary>Findings</summary>",
         "",
-        "### Sonnet (saved)",
+        `### Sonnet (${fresh ? "fresh" : "saved"})`,
         "",
         "```",
         findingsBlock(r.sonnet),
@@ -1026,6 +1037,8 @@ export const compareGeminiSearch = internalAction({
         "```",
         findingsBlock(r.gemini),
         "```",
+        "",
+        `Sonnet's searches: ${(r.sonnet?.queries_run ?? []).join(" | ")}`,
         "",
         `Gemini's searches: ${(r.gemini?.queries_run ?? []).join(" | ")}`,
         "",
