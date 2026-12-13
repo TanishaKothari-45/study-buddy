@@ -26,11 +26,10 @@ import { libraryBudget, tierOfHost } from "./sources";
 import { parseRss } from "./intake";
 
 const DEFAULT_DISCOVERY_MODEL = "claude-sonnet-5-5";
-const BOOTSTRAP_DAYS = 365;
 const BOOTSTRAP_SEARCHES = 6;
-const BOOTSTRAP_SEARCHES_LEAN = 4;
+const BOOTSTRAP_SEARCHES_LEAN = 3;
 const MAX_PAGES_BOOTSTRAP = 25;
-const MAX_PAGES_BOOTSTRAP_LEAN = 15;
+const MAX_PAGES_BOOTSTRAP_LEAN = 12;
 
 /**
  * Static subtopics: no sweeps (their exam content doesn't change month to month).
@@ -176,7 +175,7 @@ export const sweepSubtopic = internalAction({
       const key = `sweep:${subtopicId}`;
       const last = await ctx.runQuery(internal.library.data.getState, { key });
       const first = !last;
-      const sinceDays = first ? BOOTSTRAP_DAYS : Math.min(35, Math.ceil((Date.now() - last.at) / 86_400_000) + 2);
+      const sinceDays = first ? libraryBudget().firstSweepDays : Math.min(35, Math.ceil((Date.now() - last.at) / 86_400_000) + 2);
       const budget = libraryBudget();
       const lean = budget.name !== "full";
       try {
@@ -213,6 +212,7 @@ export const runGroup = internalAction({
     let ids = librarySubtopics()
       .filter((s) => topics.includes(topicOf(s.id)) && !STATIC_SUBTOPICS.has(s.id))
       .map((s) => s.id);
+    if (!dueWeek && !budget.firstSweepCatchUp) return { group, skipped: `runs every ${budget.sweepEveryWeeks} weeks (budget ${budget.name})` };
     if (!dueWeek) {
       // Off-week: only subtopics never swept yet (their first 12-month fill shouldn't wait).
       const never: string[] = [];
@@ -245,7 +245,7 @@ export const sweepReports = internalAction({
             label: `${p.id}: ${p.label}`,
             brief: `Find the major reports, indices, surveys and official data released in this period that a UPSC Mains answer on these subjects would cite (${p.topics.map((t) => t.label).join(", ")}): national surveys, ministry and regulator reports, international reports and indices (UN bodies, World Bank, IMF, WHO, IPCC and similar), and landmark committee reports and court judgments. One search per subject.`,
             sites: sites.slice(0, 60),
-            sinceDays: last ? 100 : BOOTSTRAP_DAYS,
+            sinceDays: last ? 100 : libraryBudget().firstSweepDays,
             maxSearches: 8,
             maxPages: 30,
           });

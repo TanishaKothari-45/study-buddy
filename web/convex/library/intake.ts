@@ -19,7 +19,7 @@ import { internalAction, type ActionCtx } from "../_generated/server";
 import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { type Page, LIBRARY_PROMPT_VERSION, cleanKey, embed, embedTextOf, writeCard, writeDocumentCards } from "./extract";
-import { type SourceTier, sourceById, tierOfHost } from "./sources";
+import { type SourceTier, libraryBudget, sourceById, tierOfHost } from "./sources";
 
 const UA = "Mozilla/5.0 (compatible; StudyBuddyLibrary/1.0)";
 const CONCURRENCY = 4;
@@ -289,7 +289,7 @@ export const backfillPib = internalAction({
     for (const p of pages) if (!p.page) await ctx.runMutation(internal.library.data.markSeen, { url: pibUrl(p.prid), sourceId: "pib", kept: false, reason: p.reason });
     await pool(pages.filter((p) => p.page), CONCURRENCY, (p) => processPage(ctx, tally, { sourceId: "pib", tier: "official", page: p.page! }));
     // Automatic backfill stops for good once it reaches releases older than the window.
-    const cutoff = new Date(Date.now() - BACKFILL_MONTHS * 30.5 * 86_400_000).toISOString().slice(0, 10);
+    const cutoff = new Date(Date.now() - libraryBudget().pibBackfillMonths * 30.5 * 86_400_000).toISOString().slice(0, 10);
     const reachedEnd = pages.some((p) => p.page?.publishedOn && p.page.publishedOn < cutoff);
     if (auto && reachedEnd) await ctx.runMutation(internal.library.data.setState, { key: "pib_backfill", num: -1 });
     else if (count > step) await ctx.scheduler.runAfter(0, internal.library.intake.backfillPib, { fromPrid: fromPrid - step, count: count - step, auto });
@@ -297,14 +297,10 @@ export const backfillPib = internalAction({
   },
 });
 
-/** How far back the automatic PIB backfill goes. */
-const BACKFILL_MONTHS = 12;
-/** Release ids walked per night by the automatic backfill. */
-const BACKFILL_PER_NIGHT = 1500;
 
 /**
- * Nightly: fills past PIB releases, 1,500 ids a night, going back from the
- * newest release the live feed has seen, until it reaches 12 months back.
+ * Nightly: fills past PIB releases (lean: 400 ids a night, 6 months back; full:
+ * 1,500 a night, 12 months), going back from the newest release the feed has seen.
  */
 export const autoBackfillPib = internalAction({
   args: {},
@@ -313,8 +309,9 @@ export const autoBackfillPib = internalAction({
     if (state?.num === -1) return { done: true };
     const start: number = state?.num ?? (await ctx.runQuery(internal.library.data.maxPibPrid, {}));
     if (!start) return { waiting: "no PIB release seen yet" };
-    await ctx.runMutation(internal.library.data.setState, { key: "pib_backfill", num: start - BACKFILL_PER_NIGHT });
-    await ctx.scheduler.runAfter(0, internal.library.intake.backfillPib, { fromPrid: start, count: BACKFILL_PER_NIGHT, auto: true });
+    const perNight = libraryBudget().pibBackfillPerNight;
+    await ctx.runMutation(internal.library.data.setState, { key: "pib_backfill", num: start - perNight });
+    await ctx.scheduler.runAfter(0, internal.library.intake.backfillPib, { fromPrid: start, count: perNight, auto: true });
     return { from: start };
   },
 });
@@ -413,7 +410,8 @@ export const ingestUrls = internalAction({
   handler: async (ctx, { urls, sourceId, force }) => {
     const startedAt = Date.now();
     const sid = sourceId ?? "manual";
-    const tier = sourceById(sid)?.tier ?? "official";
+    // Known sources have a fixed tier; anything else (e.g. research_findings) is tiered by host.
+    const fixedTier = sourceById(sid)?.tier;
     const fresh = force ? new Set(urls) : await unseen(ctx, urls);
     const tally = newTally();
     await pool(
@@ -425,7 +423,7 @@ export const ingestUrls = internalAction({
           const pib = parsePibPage(html);
           const title = pib?.title || htmlToText(html.match(/<title>([\s\S]*?)<\/title>/i)?.[1] ?? url);
           const text = pib?.text || htmlToText(html.match(/<body[\s\S]*<\/body>/i)?.[0] ?? html);
-          await processPage(ctx, tally, { sourceId: sid, tier, page: { url, title, text, publishedOn: pib?.publishedOn, sourceName: sourceById(sid)?.name ?? new URL(url).hostname } });
+          await processPage(ctx, tally, { sourceId: sid, tier: fixedTier ?? tierOfHost(url), page: { url, title, text, publishedOn: pib?.publishedOn, sourceName: sourceById(sid)?.name ?? new URL(url).hostname } });
         } catch (err) {
           tally.errors.push(`${url}: ${err instanceof Error ? err.message.slice(0, 200) : String(err)}`);
         }

@@ -148,7 +148,7 @@ export function tierOfHost(urlOrHost: string): SourceTier {
 /**
  * One switch for what the library spends (LIBRARY_BUDGET env, default "lean"):
  * - minimal: fixed feeds only (PIB, PRS, RBI, Vision); no Sonnet searching. ~₹800/month.
- * - lean: + headlines traced to official sites every other day (4 searches), a
+ * - lean (fills slowly: first sweeps on the normal 4-week turn, 3 months back; PIB history 6 months, 400 ids a night): + headlines traced to official sites every other day (4 searches), a
  *   sweep of every non-static subtopic every 4 weeks (2 searches each, top ~50
  *   sites), 3 judged answers a night, Opus spot-check of 2 every other week.
  *   ~₹1.2-1.5k/month.
@@ -167,6 +167,12 @@ export type BudgetSettings = {
   spotChecks: number;
   spotCheckEveryWeeks: number;
   reportSweeps: boolean;
+  /** First fill: how far back a subtopic's first sweep looks, and whether never-swept subtopics jump the 4-week queue. */
+  firstSweepDays: number;
+  firstSweepCatchUp: boolean;
+  /** PIB history: release ids checked a night, and how many months back to go. */
+  pibBackfillPerNight: number;
+  pibBackfillMonths: number;
 };
 export function libraryBudget(): { name: Budget } & BudgetSettings {
   const raw = (process.env.LIBRARY_BUDGET ?? "lean").trim().toLowerCase();
@@ -182,12 +188,18 @@ export function libraryBudget(): { name: Budget } & BudgetSettings {
     spotChecks: 2,
     spotCheckEveryWeeks: 2,
     reportSweeps: true,
+    // Fill slowly while there are few users: the first sweep of a subtopic waits for its
+    // normal 4-weekly turn and looks back 3 months; past PIB releases trickle in.
+    firstSweepDays: 90,
+    firstSweepCatchUp: false,
+    pibBackfillPerNight: 400,
+    pibBackfillMonths: 6,
   };
   const base: BudgetSettings =
     name === "minimal"
       ? { ...lean, sweepEveryWeeks: null, headlines: false, reportSweeps: false }
       : name === "full"
-        ? { sweepEveryWeeks: 1, sweepSearches: 3, sweepPages: 15, headlines: true, headlinesEveryDays: 1, headlineSearches: 8, reviewsPerNight: 20, spotChecks: 3, spotCheckEveryWeeks: 1, reportSweeps: true }
+        ? { sweepEveryWeeks: 1, sweepSearches: 3, sweepPages: 15, headlines: true, headlinesEveryDays: 1, headlineSearches: 8, reviewsPerNight: 20, spotChecks: 3, spotCheckEveryWeeks: 1, reportSweeps: true, firstSweepDays: 365, firstSweepCatchUp: true, pibBackfillPerNight: 1500, pibBackfillMonths: 12 }
         : lean;
   const every = Number(process.env.LIBRARY_SWEEP_EVERY_WEEKS);
   const reviews = Number(process.env.LIBRARY_REVIEWS_PER_NIGHT);

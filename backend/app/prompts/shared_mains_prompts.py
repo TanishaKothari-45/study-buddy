@@ -371,7 +371,8 @@ This must include:
        constitutional or theoretical reference, whichever fits the paper and
        topic.
      • Why it matters: one line on the significance, scope and direction of
-       the answer.
+       the answer. When a research finding shows why the question matters
+       today, use it here.
 
    - BODY: one labelled block per key demand ("Part 1 – <what it asks>:")
      • The lines under each part follow the directive, as defined in the

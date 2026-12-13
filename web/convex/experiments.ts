@@ -722,7 +722,7 @@ export const compareSearchModels = internalAction({
                 presetPlan: item.storedPlan as ResearchPlan,
                 searchMode: "single",
                 searchModel: variant.model,
-                maxQueries: variant.maxQueries,
+                queryCapOverride: variant.maxQueries,
                 writerModel: variant.writerModel,
               });
               return { variant, research, seconds: (Date.now() - started) / 1000, inr: searchInr(research) };

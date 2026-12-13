@@ -15,6 +15,7 @@ import { type Research, addMissedFindings, researchForGradingPrompt, runResearch
 import { type FactCorrection, factCheckFeedback } from "./factCheck";
 import { evaluationTraceSeed, geminiUsage, promptVersion, startTracer } from "./tracing";
 import { libraryResearch } from "./library/search";
+import { tierOfHost } from "./library/sources";
 
 function libraryOption<T>(make: (mode: "shadow" | "hybrid") => T): T | undefined {
   const mode = (process.env.LIBRARY_MODE ?? "shadow").trim().toLowerCase();
@@ -241,6 +242,13 @@ export const run = internalAction({
           // Use our research only when it actually produced a plan.
           const useResearch = research.plan !== undefined && research.status !== "failed";
           tracer.addTags(`research:${research.status}`, research.plan?.subtopic_id ? `subtopic:${research.plan.subtopic_id}` : undefined);
+
+          // Every page the web search used also goes into the current affairs library
+          // (the card writer re-reads the page and keeps it only if it's worth a card).
+          if (libraryOption(() => true) && research.findings?.length) {
+            const urls = [...new Set(research.findings.map((f) => f.url).filter((u): u is string => !!u && /^https?:\/\//.test(u) && !/\.pdf($|\?)/i.test(u) && tierOfHost(u) !== "coaching"))];
+            if (urls.length) await ctx.scheduler.runAfter(0, internal.library.intake.ingestUrls, { urls, sourceId: "research_findings" });
+          }
 
           // 3. Grade.
           if (!(await ctx.runMutation(internal.evaluations.setStage, { evaluationId, stage: "grading" }))) return;
